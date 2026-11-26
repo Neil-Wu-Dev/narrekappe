@@ -1,0 +1,23 @@
+# Local runtime, credentials and developer settings
+/.local/
+/.agents/
+/.codex/
+/.aws/
+.env
+.env.*
+!.env.example
+*.local
+*.log
+*.key
+*.p12
+*.pfx
+*.jks
+.idea/
+.vscode/
+*.iml
+
+# Build outputs and dependencies
+/backend/.gradle/
+/backend/build/
+/frontend/node_modules/
+/frontend/dist/

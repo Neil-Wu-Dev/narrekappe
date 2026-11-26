@@ -1,0 +1,305 @@
+openapi: 3.1.0
+info:
+  title: Narrekappe Orchestrator API
+  version: 1.0.0
+  description: |
+    Internal JSON API. The Backend consumes the API and the Orchestrator provides it.
+    The Orchestrator address is an IP address or DNS name. The Backend must be
+    permitted to reach that address over TCP using HTTPS on the configured API
+    port (8443 in this example). Authenticate with Authorization: Bearer TOKEN.
+    An example permitted route is 10.0.0.10 → 10.0.0.5:8443.
+
+    ```http
+    POST https://10.0.0.5:8443/labs
+    Authorization: Bearer <API_TOKEN>
+    Content-Type: application/json
+    ```
+
+    Example addresses, ports, URLs and tokens are illustrative.
+servers:
+  - url: https://10.0.0.5:8443
+    description: Illustrative internal HTTPS endpoint
+security:
+  - bearerAuth: []
+tags:
+  - name: Labs
+  - name: Monitoring
+  - name: Alerts
+# TODO: Agree on error responses, including duplicate starts and exhausted capacity.
+paths:
+  /labs:
+    post:
+      operationId: startLab
+      summary: Start a lab
+      description: Accept an asynchronous request to provision the student and target VMs.
+      tags: [Labs]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartLabRequest'
+            example: {attemptId: att-001, studentId: stu-014, templateId: target-01}
+      responses:
+        '202':
+          description: Lab start accepted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StartLabResponse'
+              example:
+                slotId: slot-07
+                labStatus: starting
+                studentVM: {status: creating}
+                targetVM: {status: creating}
+  /labs/{attemptId}:
+    parameters:
+      - $ref: '#/components/parameters/AttemptId'
+    get:
+      operationId: connectLab
+      summary: Get lab status and connection URL
+      description: Return lab and VM states. The connection URL is usable when the lab is ready.
+      tags: [Labs]
+      responses:
+        '200':
+          description: Current lab state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LabConnection'
+              example:
+                labStatus: ready
+                studentVM: {status: running}
+                targetVM: {status: running}
+                connectUrl: https://guac.example.invalid/connect/abc123
+  /labs/{attemptId}/stop:
+    parameters:
+      - $ref: '#/components/parameters/AttemptId'
+    post:
+      operationId: stopLab
+      summary: Stop a lab
+      description: Accept an asynchronous lab stop request.
+      tags: [Labs]
+      responses:
+        '202':
+          description: Lab stop accepted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StopLabResponse'
+              example:
+                labStatus: stopping
+  /labs/{attemptId}/reset:
+    parameters:
+      - $ref: '#/components/parameters/AttemptId'
+    post:
+      operationId: resetLab
+      summary: Reset the target VM
+      description: Accept an asynchronous reset request for the target VM in an existing lab.
+      tags: [Labs]
+      responses:
+        '202':
+          description: Target VM reset accepted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResetLabResponse'
+              example:
+                labStatus: resetting
+                targetVM: {status: resetting}
+  /monitoring:
+    get:
+      operationId: getMonitoring
+      summary: Get infrastructure monitoring
+      description: Return slot capacity, server resource usage and lab VM states.
+      tags: [Monitoring]
+      responses:
+        '200':
+          description: Current monitoring snapshot.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Monitoring'
+              example:
+                slots: {total: 30, used: 1, free: 29}
+                server: {cpu: 45, ram: 60, storage: 35}
+                labs:
+                  - attemptId: att-001
+                    slotId: slot-07
+                    labStatus: ready
+                    studentVM: {status: running, cpu: 25}
+                    targetVM: {status: running}
+  /alerts:
+    get:
+      operationId: getAlerts
+      summary: Get infrastructure alerts
+      description: Return infrastructure alerts reported by the Orchestrator.
+      tags: [Alerts]
+      responses:
+        '200':
+          description: Reported infrastructure alerts.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Alerts'
+              example:
+                alerts:
+                  - alertId: alert-001
+                    attemptId: att-001
+                    slotId: slot-07
+                    source: proxmox
+                    type: vm_error
+                    message: Target VM failed to start
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  parameters:
+    AttemptId:
+      name: attemptId
+      in: path
+      required: true
+      schema:
+        type: string
+      example: att-001
+  schemas:
+    LabStatus:
+      type: string
+      enum: [starting, ready, stopping, stopped, resetting, failed]
+    StudentVMStatus:
+      type: string
+      enum: [creating, running, stopped, error]
+    TargetVMStatus:
+      type: string
+      enum: [creating, running, resetting, stopped, error]
+    Percentage:
+      type: integer
+      minimum: 0
+      maximum: 100
+    StudentVM:
+      type: object
+      required: [status]
+      properties:
+        status:
+          $ref: '#/components/schemas/StudentVMStatus'
+    TargetVM:
+      type: object
+      required: [status]
+      properties:
+        status:
+          $ref: '#/components/schemas/TargetVMStatus'
+    MonitoredStudentVM:
+      allOf:
+        - $ref: '#/components/schemas/StudentVM'
+        - type: object
+          required: [cpu]
+          properties:
+            cpu:
+              $ref: '#/components/schemas/Percentage'
+    StartLabRequest:
+      type: object
+      required: [attemptId, studentId, templateId]
+      properties:
+        attemptId: {type: string}
+        studentId: {type: string}
+        templateId: {type: string}
+    LabState:
+      type: object
+      required: [labStatus, studentVM, targetVM]
+      properties:
+        labStatus:
+          $ref: '#/components/schemas/LabStatus'
+        studentVM:
+          $ref: '#/components/schemas/StudentVM'
+        targetVM:
+          $ref: '#/components/schemas/TargetVM'
+    StartLabResponse:
+      allOf:
+        - $ref: '#/components/schemas/LabState'
+        - type: object
+          required: [slotId]
+          properties:
+            slotId: {type: string}
+    LabConnection:
+      allOf:
+        - $ref: '#/components/schemas/LabState'
+        - type: object
+          properties:
+            # TODO: Confirm whether a ready lab always includes a connection URL.
+            connectUrl:
+              type: [string, 'null']
+              format: uri
+              description: HTTPS connection URL when available for a ready lab.
+    StopLabResponse:
+      type: object
+      required: [labStatus]
+      properties:
+        labStatus:
+          $ref: '#/components/schemas/LabStatus'
+    ResetLabResponse:
+      type: object
+      required: [labStatus, targetVM]
+      properties:
+        labStatus:
+          $ref: '#/components/schemas/LabStatus'
+        targetVM:
+          $ref: '#/components/schemas/TargetVM'
+    SlotCapacity:
+      type: object
+      required: [total, used, free]
+      properties:
+        total: {type: integer, minimum: 0}
+        used: {type: integer, minimum: 0}
+        free: {type: integer, minimum: 0}
+    ServerMetrics:
+      type: object
+      required: [cpu, ram, storage]
+      properties:
+        cpu:
+          $ref: '#/components/schemas/Percentage'
+        ram:
+          $ref: '#/components/schemas/Percentage'
+        storage:
+          $ref: '#/components/schemas/Percentage'
+    MonitoredLab:
+      allOf:
+        - $ref: '#/components/schemas/LabState'
+        - type: object
+          required: [attemptId, slotId]
+          properties:
+            attemptId: {type: string}
+            slotId: {type: string}
+            studentVM:
+              $ref: '#/components/schemas/MonitoredStudentVM'
+    Monitoring:
+      type: object
+      required: [slots, server, labs]
+      properties:
+        slots:
+          $ref: '#/components/schemas/SlotCapacity'
+        server:
+          $ref: '#/components/schemas/ServerMetrics'
+        labs:
+          type: array
+          items:
+            $ref: '#/components/schemas/MonitoredLab'
+    InfrastructureAlert:
+      type: object
+      # TODO: Confirm which alerts can omit the attempt or slot association.
+      required: [alertId, source, type, message]
+      properties:
+        alertId: {type: string}
+        attemptId: {type: [string, 'null']}
+        slotId: {type: [string, 'null']}
+        source: {type: string}
+        type: {type: string}
+        message: {type: string}
+    Alerts:
+      type: object
+      required: [alerts]
+      properties:
+        alerts:
+          type: array
+          items:
+            $ref: '#/components/schemas/InfrastructureAlert'
