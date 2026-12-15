@@ -1,6 +1,6 @@
 # Narrekappe Academy
 
-A local cybersecurity training PoC. The portal offers anonymous Student and Admin modes. Students browse published assignments, submit theory answers for server-side grading and review their progress. Admin mode manages assignment content, questions, publication, student progress, and the Orchestrator monitoring and alerts feeds.
+Narrekappe Academy is a cybersecurity learning platform with administrator-owned workspaces. Students use one account to join multiple learning spaces, complete assignments and review their progress. Administrators manage content, members and labs in their workspace.
 
 ## Run locally
 
@@ -36,11 +36,19 @@ npm run dev
 
 Open [Narrekappe Academy](http://127.0.0.1:5173). Vite proxies `/api` to the loopback backend. If the backend runs on a different port, set `BACKEND_URL` in the frontend terminal before starting Vite. A hosted build should serve `frontend/dist` and forward `/api` on the same HTTPS origin. Set `SECURE_COOKIE=true` when serving the portal over HTTPS.
 
-Both modes are open to the visitor, and Admin Mode exposes answer keys and lab controls. Keep this guest-mode PoC on loopback or behind infrastructure that restricts access to trusted PoC participants. Session cookies identify a browser session and preserve progress when the same browser returns.
+## Accounts and workspaces
+
+Register an **Administrator** account and sign in to open its automatically created workspace. Rename it in **Workspace Settings**. Register a **Student** account separately, then add its registered email from **Student Management**. The student can switch between all their memberships after signing in. Both account types can change their display name under **Profile**. The current deployment supports self-registration without an email verification service, so run the PoC in a trusted environment where email addresses can be confirmed independently.
+
+Passwords use salted PBKDF2-HMAC-SHA256 through Spring Security. Login and registration are rate-limited in PostgreSQL. The server stores the hash of the opaque session token, and the browser receives an HttpOnly, SameSite=Strict cookie. Sessions expire after eight hours and are revoked on sign-out. For hosting, serve the portal and API on the same HTTPS origin with `SECURE_COOKIE=true`.
+
+Removing a student revokes access to that workspace immediately. The worker reconciles and stops known labs through the Orchestrator. When cleanup is pending, the administrator can see its status and re-add the student after confirmation. The existing Orchestrator API provides lab stop and status operations. Any already-issued external connection remains dependent on the Orchestrator and connection gateway ending that lab.
+
+Flyway retains existing anonymous assignment, attempt, answer and lab records. They remain unassigned and cannot be claimed by a self-registered account. Assignments created after the migration have a workspace. An attempt derives its workspace through its assignment, and membership history stays in the database after removal and reactivation.
 
 ## Content and progress
 
-In Admin Mode select **Create Assignment**, fill in the details, and select **Add Question** for theory content. Pick multiple choice or short answer, set the correct answer and points, and select **Publish to student catalog** when the assignment is ready. The catalog starts empty. Manage an existing assignment to add, edit or remove questions, or to unpublish the assignment. Question changes are saved with the assignment.
+In your administrator workspace select **Create Assignment**, fill in the details, and select **Add Question** for theory content. Pick multiple choice or short answer, set the correct answer and points, and select **Publish to student catalog** when the assignment is ready. The catalog starts empty. Manage an existing assignment to add, edit or remove questions, or to unpublish the assignment. Question changes are saved with the assignment.
 
 The API saves each edit as a new revision. Active and completed attempts retain the revision the student started. A student resumes or reviews their existing attempt for the same assignment. Evidence from unpublished assignments stays in progress history. Short-answer grading trims leading and trailing whitespace and compares text case-sensitively. Practical completion is recorded manually after Orchestrator confirms the lab has stopped.
 
@@ -48,7 +56,7 @@ The API saves each edit as a new revision. Active and completed attempts retain 
 
 Set `ORCHESTRATOR_BASE_URL` to the HTTPS origin supplied by the infrastructure team, including their port, and set `ORCHESTRATOR_API_TOKEN` to their bearer token. `ORCHESTRATOR_TIMEOUT` controls connection and request timeout. The backend must be able to reach that address, and the Java trust store must trust the server certificate. Add a practical assignment using a real template ID issued by the infrastructure team.
 
-The backend calls exactly `POST /labs`, `GET /labs/{attemptId}`, `POST /labs/{attemptId}/stop`, `POST /labs/{attemptId}/reset`, `GET /monitoring` and `GET /alerts`. The browser calls the backend's `/api/v1` endpoints. Monitoring and alerts display independent connection states. The portal enables Connect only when the lab is ready, both VMs report running and the response contains an HTTPS URL. A command with an ambiguous transport result is held for status reconciliation to avoid issuing the same operation twice. The infrastructure team supplies VM provisioning, network isolation, traffic filtering and capacity.
+The backend calls exactly `POST /labs`, `GET /labs/{attemptId}`, `POST /labs/{attemptId}/stop`, `POST /labs/{attemptId}/reset`, `GET /monitoring` and `GET /alerts`. The browser calls the backend's `/api/v1` endpoints. Monitoring and alerts display independent connection states. Administrators see only lab records and alerts associated with their workspace. The platform keeps shared server and slot capacity telemetry internal. The portal enables Connect only when the lab is ready, both VMs report running and the response contains an HTTPS URL. A command with an ambiguous transport result is held for status reconciliation to avoid issuing the same operation twice. The infrastructure team supplies VM provisioning, network isolation, traffic filtering and capacity.
 
 ## Verify
 
@@ -66,10 +74,12 @@ With both servers running against a dedicated test PostgreSQL database, run this
 node scripts/verify-platform.mjs http://127.0.0.1:5173 --test-database --without-orchestrator
 ```
 
-The script verifies 30 concurrent guest sessions and five simultaneous theory attempts. Validating practical lab capacity, network isolation and permitted traffic requires the live infrastructure.
+The script verifies account registration, session rotation and revocation, profile edits, duplicate membership, concurrent attempt starts, grading across assignment revisions, two-workspace isolation, offboarding and re-onboarding, and lab authorization. Validating actual VM provisioning, lab cleanup and network isolation requires the live infrastructure.
 
 
 ## API Contracts
+
+Browser workspace routes call existing assignment, attempt and progress endpoints with `X-Workspace-Id`. The backend validates account, ownership or active membership and resource scope on each request. Use `GET /api/v1/workspaces` to discover accessible spaces. Account operations are under `/api/v1/session`. Workspace administrators manage membership through `/api/v1/admin/students`.
 
 The [Orchestrator API contract](contracts/orchestrator-api.yaml) is the shared OpenAPI 3.1.0 specification. The Backend consumes the API and the Orchestrator provides it. Both services must comply with this contract. Changes require review from both service owners before merging.
 

@@ -47,11 +47,11 @@ public record LabRecord(UUID attemptId, LabSession session, LabSession.Operation
         return new LabRecord(attemptId, session, operation, UUID.randomUUID());
     }
 
-    public Dispatch dispatch(Attempt attempt, GuestSession actor) {
+    public Dispatch dispatch(Attempt attempt, Workspace.Context actor) {
         if (pending == null || !attemptId.equals(attempt.id()) || !attempt.labVisibleTo(actor)) {
             throw new PlatformException(CONFLICT, "This lab action is unavailable in the current state.");
         }
-        if (pending == LabSession.Operation.START) actor.requireMode(GuestSession.Mode.STUDENT);
+        if (pending == LabSession.Operation.START) actor.requireRole(Account.Role.STUDENT);
         return new Dispatch(new LabSession.Command(attemptId, commandId, pending),
                 pending == LabSession.Operation.START ? attempt.launch() : null);
     }
@@ -68,6 +68,11 @@ public record LabRecord(UUID attemptId, LabSession session, LabSession.Operation
         if (actual == null) throw missingStatus();
         actual.requireSameAttempt(attemptId.toString());
         return pending == null || actual.confirms(pending) ? resolve(actual) : this;
+    }
+
+    public LabRecord confirmAbsent() {
+        if (pending == LabSession.Operation.START) return this;
+        return new LabRecord(attemptId, null, null, null);
     }
 
     private boolean handles(LabSession.Command command) {

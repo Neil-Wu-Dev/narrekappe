@@ -16,19 +16,21 @@ public final class Labs implements LabService {
         this.gateway = gateway;
     }
 
-    @Override
-    public LabRecord status(GuestSession actor, UUID id) {
+    @Override public LabRecord status(Workspace.Context actor, UUID id) {
         var baseline = state.read(actor, id);
         try {
-            return state.observe(id, baseline, gateway.status(id));
+            var observed = state.observe(actor.workspaceId(), baseline, gateway.status(id));
+            if (observed.connectUrl() != null && actor.account().role() == Account.Role.STUDENT) {
+                state.read(actor, id);
+            }
+            return observed;
         } catch (PlatformException error) {
             if (error.code() != LAB_NOT_FOUND || baseline.session() != null) throw error;
             return baseline;
         }
     }
 
-    @Override
-    public LabRecord command(GuestSession actor, UUID id, LabSession.Operation operation) {
+    @Override public LabRecord command(Workspace.Context actor, UUID id, LabSession.Operation operation) {
         var dispatch = state.claim(actor, id, operation);
         LabSession accepted;
         try {
@@ -41,10 +43,23 @@ public final class Labs implements LabService {
             if (switch (error.code()) {
                 case LAB_NOT_FOUND, ORCHESTRATOR_NOT_CONFIGURED, ORCHESTRATOR_CONNECTION_FAILED, ORCHESTRATOR_REJECTED, CONFLICT -> true;
                 default -> false;
-            }) state.resolve(dispatch.command(), null, true);
+            }) state.resolve(actor.workspaceId(), dispatch.command(), null, true);
             throw error;
         }
-        return state.resolve(dispatch.command(), accepted, false);
+        return state.resolve(actor.workspaceId(), dispatch.command(), accepted, false);
+    }
+
+    @Override public void stopRemovedStudentLab(Workspace.Context owner, UUID id) {
+        owner.requireRole(Account.Role.ADMIN);
+        var baseline = state.read(owner, id);
+        LabRecord current;
+        try {
+            current = state.observe(owner.workspaceId(), baseline, gateway.status(id));
+        } catch (PlatformException error) {
+            if (error.code() != LAB_NOT_FOUND) throw error;
+            state.confirmAbsent(owner.workspaceId(), baseline);
+            return;
+        }
+        if (current.canStop()) command(owner, id, LabSession.Operation.STOP);
     }
 }
-

@@ -1,22 +1,20 @@
 import { useCallback, useMemo, useState } from 'react';
-import { api } from '../api/client';
 import { useResource } from '../hooks/useResource';
 import { Connection, display, ErrorMessage, percent, ProgressBar, Resource } from '../components/Common';
 
-async function loadDashboard(signal) {
-  const [assignments, progress] = await Promise.all([api.assignments(signal), api.progress(signal)]);
-  return { assignments, progress };
-}
-
-export function StudentDashboard() {
-  const dashboard = useResource(loadDashboard);
+export function StudentDashboard({ api, spacePath }) {
+  const load = useCallback(async signal => {
+    const [assignments, progress] = await Promise.all([api.assignments(signal), api.progress(signal)]);
+    return { assignments, progress };
+  }, [api]);
+  const dashboard = useResource(load);
   return <main className="shell">
     <h1>Student Dashboard</h1>
-    <Resource resource={dashboard} label="your progress">{data => <Catalog data={data} />}</Resource>
+    <Resource resource={dashboard} label="your progress">{data => <Catalog data={data} api={api} spacePath={spacePath} />}</Resource>
   </main>;
 }
 
-function Catalog({ data }) {
+function Catalog({ data, api, spacePath }) {
   const { assignments, progress } = data;
   const [filters, setFilters] = useState({ type: '', topic: '', difficulty: '' });
   const [error, setError] = useState(null);
@@ -38,7 +36,9 @@ function Catalog({ data }) {
     try {
       const existing = byAssignment.get(id);
       const attemptId = existing ? existing.id : (await api.startAttempt(id)).attempt.id;
-      window.location.hash = '/student/attempts/' + attemptId;
+      if (window.location.hash === '#' + spacePath) {
+        window.location.hash = spacePath + '/attempts/' + attemptId;
+      }
     } catch (error) {
       setError(error);
     } finally {
@@ -96,16 +96,16 @@ function Filter({ label, value, options, onChange, primary }) {
   </div>;
 }
 
-export function AttemptPage({ id }) {
-  const load = useCallback(signal => api.attempt(id, signal), [id]);
+export function AttemptPage({ id, api, spacePath }) {
+  const load = useCallback(signal => api.attempt(id, signal), [api, id]);
   const attempt = useResource(load);
   return <main className="shell detail">
-    <a className="back" href="#/student">← Back to dashboard</a>
-    <Resource resource={attempt} label="assignment">{data => <AssignmentDetail initial={data} />}</Resource>
+    <a className="back" href={'#' + spacePath}>← Back to dashboard</a>
+    <Resource resource={attempt} label="assignment">{data => <AssignmentDetail initial={data} api={api} />}</Resource>
   </main>;
 }
 
-function AssignmentDetail({ initial }) {
+function AssignmentDetail({ initial, api }) {
   const [data, setData] = useState(initial);
   const [answers, setAnswers] = useState(initial.answers);
   const [busy, setBusy] = useState(false);
@@ -137,7 +137,7 @@ function AssignmentDetail({ initial }) {
     <section><h2>Your Mission</h2><p className="preserve">{meta.description}</p></section>
     {assignment.material && <section><h2>Learning Material</h2><p className="preserve">{assignment.material}</p></section>}
     {practical
-      ? <PracticalAttempt id={attempt.id} finished={finished} busy={busy} error={error} onSubmit={submit} />
+      ? <PracticalAttempt api={api} id={attempt.id} finished={finished} busy={busy} error={error} onSubmit={submit} />
       : <form className="assignment-form" onSubmit={submit}>
         <h2>{finished ? 'Your Answers' : 'Complete the Questions'}</h2>
         {assignment.questions.map((question, index) => <fieldset key={question.id} className="panel question" disabled={finished || busy}>
@@ -157,8 +157,8 @@ function AssignmentDetail({ initial }) {
 
 
 
-export function LabControls({ id, admin = false, onUpdate, children }) {
-  const load = useCallback(signal => api.lab(id, signal), [id]);
+export function LabControls({ api, id, admin = false, onUpdate, children }) {
+  const load = useCallback(signal => api.lab(id, signal), [api, id]);
   const resource = useResource(load, 3000);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -201,10 +201,10 @@ export function LabControls({ id, admin = false, onUpdate, children }) {
   </>;
 }
 
-function PracticalAttempt({ id, finished, busy, error, onSubmit }) {
+function PracticalAttempt({ api, id, finished, busy, error, onSubmit }) {
   if (finished) return <p className="notice good" role="status">Completed · Manually recorded</p>;
   return <section className="panel lab-panel">
-    <LabControls id={id}>{(lab, labBusy) => <form onSubmit={onSubmit} className="manual-form">
+    <LabControls api={api} id={id}>{(lab, labBusy) => <form onSubmit={onSubmit} className="manual-form">
       <h2>Record Completion</h2>
       <p className="muted">Stop the lab first. Practical completion is recorded manually.</p>
       <ErrorMessage error={error} />

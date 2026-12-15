@@ -8,26 +8,17 @@ import java.util.Map;
 import java.util.UUID;
 import jakarta.persistence.*;
 import com.narrekappe.backend.models.Assignment;
-import com.narrekappe.backend.models.GuestSession;
 import com.narrekappe.backend.models.Question;
 import com.narrekappe.backend.models.LabSession;
 
 public final class Rows {
     private Rows() {}
 
-    @Entity(name = "GuestRow")
-    @Table(name = "guest_session")
-    public static class Guest {
-        @Id public UUID id;
-        public UUID studentId;
-        @Enumerated(EnumType.STRING) public GuestSession.Mode mode;
-        public Instant createdAt;
-    }
-
     @Entity(name = "AssignmentRow")
     @Table(name = "assignment")
     public static class CatalogEntry {
         @Id public UUID id;
+        public UUID workspaceId;
         public UUID currentRevisionId;
     }
 

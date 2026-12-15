@@ -9,41 +9,42 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.springframework.transaction.annotation.Transactional;
-import static com.narrekappe.backend.exceptions.PlatformException.Code.*;
+import static com.narrekappe.backend.exceptions.PlatformException.Code.NOT_FOUND;
+import static com.narrekappe.backend.models.Account.Role.*;
 
 public class Learning implements LearningService {
-    private final ActorRepository actors;
+    private final IdentityRepository identity;
+    private final WorkspaceAccess access;
     private final AssignmentRepository assignments;
     private final AttemptRepository attempts;
     private final LabRepository labs;
 
-    public Learning(ActorRepository actors, AssignmentRepository assignments, AttemptRepository attempts,
-                    LabRepository labs) {
-        this.actors = actors;
+    public Learning(IdentityRepository identity, WorkspaceAccess access, AssignmentRepository assignments,
+                    AttemptRepository attempts, LabRepository labs) {
+        this.identity = identity;
+        this.access = access;
         this.assignments = assignments;
         this.attempts = attempts;
         this.labs = labs;
     }
 
     @Override @Transactional
-    public Attempt start(GuestSession actor, UUID assignmentId) {
-        var current = actors.session(actor.id(), true)
-                .orElseThrow(() -> new PlatformException(SESSION_REQUIRED, "Select Student Mode first."));
-        current.requireMode(GuestSession.Mode.STUDENT);
-        return attempts.existing(actor.studentId(), assignmentId).orElseGet(() -> {
-            var assignment = assignments.assignment(assignmentId, false)
-                    .orElseThrow(() -> new PlatformException(NOT_FOUND, "Assignment was not found."));
-            return attempts.save(Attempt.start(actor.studentId(), assignment));
-        });
+    public Attempt start(Workspace.Context actor, UUID assignmentId) {
+        var scope = access.require(actor, STUDENT, true).id();
+        var student = actor.account().id();
+        var assignment = assignments.assignment(scope, assignmentId, false)
+                .orElseThrow(() -> new PlatformException(NOT_FOUND, "Assignment was not found."));
+        return attempts.existing(scope, student, assignmentId)
+                .orElseGet(() -> attempts.save(Attempt.start(student, assignment)));
     }
 
     @Override @Transactional(readOnly = true)
-    public Attempt get(GuestSession actor, UUID attemptId) {
+    public Attempt get(Workspace.Context actor, UUID attemptId) {
         return ownedBy(actor, attemptId, false);
     }
 
     @Override @Transactional
-    public Attempt submit(GuestSession actor, UUID attemptId, Attempt.Submission submission) {
+    public Attempt submit(Workspace.Context actor, UUID attemptId, Attempt.Submission submission) {
         var attempt = ownedBy(actor, attemptId, true);
         if (attempt.completed()) return attempt;
         var lab = attempt.requiresLab() ? labs.lab(attemptId) : null;
@@ -51,31 +52,28 @@ public class Learning implements LearningService {
     }
 
     @Override @Transactional(readOnly = true)
-    public Progress progress(GuestSession actor) {
-        actor.requireMode(GuestSession.Mode.STUDENT);
-        var completedAndActive = attempts.attempts(actor.studentId());
-        return new Progress(actor.studentId(), publishedIds(), completedAndActive);
+    public Progress progress(Workspace.Context actor) {
+        var scope = access.require(actor, STUDENT, false).id();
+        var id = actor.account().id();
+        return new Progress(id, publishedIds(scope), attempts.attempts(scope, id));
     }
 
     @Override @Transactional(readOnly = true)
-    public List<Progress> groupProgress(GuestSession actor) {
-        actor.requireMode(GuestSession.Mode.ADMIN);
-        var byStudent = attempts.attempts().stream().collect(Collectors.groupingBy(Attempt::studentId));
-        var published = publishedIds();
-        return actors.students().stream()
-                .filter(session -> session.mode() == GuestSession.Mode.STUDENT || byStudent.containsKey(session.studentId()))
-                .map(session -> new Progress(session.studentId(), published, byStudent.getOrDefault(session.studentId(), List.of())))
-                .toList();
+    public List<Workspace.Student> groupProgress(Workspace.Context actor) {
+        UUID scope = access.require(actor, ADMIN, false).id();
+        var byStudent = attempts.attempts(scope).stream().collect(Collectors.groupingBy(Attempt::studentId));
+        var published = publishedIds(scope);
+        return identity.members(scope).stream().map(account -> new Workspace.Student(account,
+                new Progress(account.id(), published, byStudent.getOrDefault(account.id(), List.of())))).toList();
     }
 
-    private Set<UUID> publishedIds() {
-        return assignments.assignments(true).stream().map(Assignment::id).collect(Collectors.toUnmodifiableSet());
+    private Set<UUID> publishedIds(UUID scope) {
+        return assignments.assignments(scope, true).stream().map(Assignment::id).collect(Collectors.toUnmodifiableSet());
     }
 
-    private Attempt ownedBy(GuestSession actor, UUID attemptId, boolean lock) {
-        actor.requireMode(GuestSession.Mode.STUDENT);
-        return attempts.attempt(attemptId, lock).filter(attempt -> attempt.belongsTo(actor))
+    private Attempt ownedBy(Workspace.Context actor, UUID attemptId, boolean lock) {
+        var scope = access.require(actor, STUDENT, lock).id();
+        return attempts.attempt(scope, attemptId, lock).filter(attempt -> attempt.belongsTo(actor))
                 .orElseThrow(() -> new PlatformException(NOT_FOUND, "Attempt was not found."));
     }
 }
-

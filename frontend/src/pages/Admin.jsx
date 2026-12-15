@@ -1,12 +1,12 @@
 import { useState } from 'react';
-import { api } from '../api/client';
+import { StudentManagement, WorkspaceName } from '../components/WorkspaceManagement';
 import { useResource } from '../hooks/useResource';
-import { Connection, display, ErrorMessage, percent, ProgressBar, Resource } from '../components/Common';
+import { Connection, display, ErrorMessage, Resource } from '../components/Common';
 import { LabControls } from './Student';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export function AdminDashboard() {
+export function AdminDashboard({ api, workspace, onWorkspaceUpdated }) {
   const catalog = useResource(api.adminAssignments);
   const progress = useResource(api.groupProgress);
   const monitoring = useResource(api.monitoring, 10000);
@@ -24,13 +24,14 @@ export function AdminDashboard() {
 
   return <main className="shell">
     <div className="page-heading">
-      <div><h1>Admin Dashboard</h1><p className="muted">Manage assignments, review learning progress and monitor the training environment.</p></div>
+      <div><h1>{workspace.name}</h1><p className="muted">Manage your assignments, students and lab activity.</p></div>
       <button className="button" onClick={() => { setFeedback(''); setEditor('new'); }}>+ Create Assignment</button>
     </div>
+    <WorkspaceName api={api} workspace={workspace} onUpdated={onWorkspaceUpdated} />
     <section aria-label="Overview" className="panel admin-overview">
-      <Overview label="Student sessions" resource={progress} value={data => data.length} />
+      <Overview label="Students" resource={progress} value={data => data.length} />
       <Overview label="Assignments" resource={catalog} value={data => data.length} />
-      <Overview label="Occupied lab slots" resource={monitoring} value={data => `${data.slots.used} / ${data.slots.total}`} />
+      <Overview label="Active labs" resource={monitoring} value={data => data.labs.filter(lab => lab.labStatus !== 'stopped').length} />
     </section>
     <div className="admin-grid">
       <section className="panel admin-panel">
@@ -43,26 +44,10 @@ export function AdminDashboard() {
           </li>)}
         </ul> : <p className="muted">Create an assignment to begin building your catalog.</p>}</Resource>
       </section>
+      <StudentManagement api={api} progress={progress} />
       <section className="panel admin-panel">
-        <h2>Student Progress</h2>
-        <Resource resource={progress} label="student progress">{students => students.length ? <ul className="stack">
-          {students.map(student => <li className="student-row" key={student.studentId}>
-            <div className="split"><strong title={student.studentId}>Student {student.studentId.slice(0, 8)}</strong><span>{percent(student.completed, student.total)}%</span></div>
-            <ProgressBar value={percent(student.completed, student.total)} label={`Progress for ${student.studentId}`} />
-            <small className="muted">{student.completed} of {student.total} completed · {student.inProgress} in progress</small>
-          </li>)}
-        </ul> : <p className="muted">No student sessions yet.</p>}</Resource>
-      </section>
-      <section className="panel admin-panel">
-        <div className="split"><h2>Monitoring</h2><Connection resource={monitoring} /></div>
+        <div className="split"><h2>Workspace Labs</h2><Connection resource={monitoring} /></div>
         <Resource resource={monitoring} label="environment metrics">{data => <>
-          <p className="muted">{data.slots.total} total slots · {data.slots.used} occupied · {data.slots.free} free</p>
-          <div className="server-metrics">
-            {[['CPU', 'cpu', 'yellow'], ['Memory', 'ram', 'cyan'], ['Storage', 'storage', 'pink']].map(([name, key, color]) =>
-              <div key={key}><div className="split"><span>{name}</span><strong>{data.server[key]}%</strong></div>
-                <ProgressBar value={data.server[key]} label={name + ' usage'} color={color} /></div>)}
-          </div>
-          <h3>Lab / Machine Management</h3>
           {data.labs.length ? <ul className="stack">{data.labs.map(item =>
             <li className="list-row" key={item.attemptId}>
               <div><strong>{item.slotId}</strong> <span className="capitalize">{display(item.labStatus)}</span>
@@ -73,7 +58,7 @@ export function AdminDashboard() {
         </>}</Resource>
         {lab && <div className="lab-panel inset">
           <button className="text-button" onClick={() => setLab(null)}>Close lab controls</button>
-          <LabControls key={lab} id={lab} admin onUpdate={monitoring.reload} />
+          <LabControls key={lab} api={api} id={lab} admin onUpdate={monitoring.reload} />
         </div>}
       </section>
       <section className="panel admin-panel">
@@ -85,7 +70,7 @@ export function AdminDashboard() {
         </ul> : <p className="muted">No alerts reported.</p>}</Resource>
       </section>
     </div>
-    {editor && <AssignmentEditor key={editor.id || 'new'} assignment={editor === 'new' ? null : editor}
+    {editor && <AssignmentEditor api={api} key={editor.id || 'new'} assignment={editor === 'new' ? null : editor}
       onCancel={() => setEditor(null)} onSaved={saved} />}
   </main>;
 }
@@ -105,7 +90,7 @@ function newQuestion() {
     options: ['', ''], correctAnswer: '', points: 1, correctOption: '' };
 }
 
-function AssignmentEditor({ assignment, onCancel, onSaved }) {
+function AssignmentEditor({ api, assignment, onCancel, onSaved }) {
   const [draft, setDraft] = useState(() => {
     const content = assignment?.content ?? newAssignment();
     return { ...content, questions: content.questions.map(question => ({

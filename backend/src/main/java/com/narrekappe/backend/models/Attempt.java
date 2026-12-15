@@ -41,12 +41,12 @@ public record Attempt(UUID id, UUID studentId, Assignment assignment, Instant st
         return assignment.requiresLab();
     }
 
-    public boolean belongsTo(GuestSession actor) {
-        return studentId.equals(actor.studentId());
+    public boolean belongsTo(Workspace.Context actor) {
+        return studentId.equals(actor.account().id());
     }
 
-    public boolean labVisibleTo(GuestSession actor) {
-        return requiresLab() && (actor.mode() == GuestSession.Mode.ADMIN || belongsTo(actor));
+    public boolean labVisibleTo(Workspace.Context actor) {
+        return requiresLab() && (actor.account().role() == Account.Role.ADMIN || belongsTo(actor));
     }
 
     LabSession.Launch launch() {

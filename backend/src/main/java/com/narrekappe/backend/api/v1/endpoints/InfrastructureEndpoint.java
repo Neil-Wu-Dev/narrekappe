@@ -1,33 +1,30 @@
 package com.narrekappe.backend.api.v1.endpoints;
 
 import com.narrekappe.backend.mappers.PlatformMapper;
+import com.narrekappe.backend.models.Workspace;
 import com.narrekappe.backend.schemas.PlatformSchemas.*;
 import com.narrekappe.backend.services.interfaces.*;
-import java.util.UUID;
 import org.springframework.web.bind.annotation.*;
-import static com.narrekappe.backend.api.v1.endpoints.SessionEndpoint.COOKIE;
 
 @RestController
 @RequestMapping("/api/v1/admin")
 public class InfrastructureEndpoint {
-    private final ActorContextProvider actors;
     private final InfrastructureService infrastructure;
     private final PlatformMapper mapper;
 
-    public InfrastructureEndpoint(ActorContextProvider actors, InfrastructureService infrastructure, PlatformMapper mapper) {
-        this.actors = actors;
+    public InfrastructureEndpoint(InfrastructureService infrastructure, PlatformMapper mapper) {
         this.infrastructure = infrastructure;
         this.mapper = mapper;
     }
 
     @GetMapping("/monitoring")
-    Monitoring monitoring(@CookieValue(name = COOKIE, required = false) UUID cookie) {
-        return mapper.monitoring(infrastructure.monitoring(actors.current(cookie)));
+    Monitoring monitoring(Workspace.Context actor) {
+        return mapper.monitoring(infrastructure.monitoring(actor));
     }
 
     @GetMapping("/alerts")
-    Alerts alerts(@CookieValue(name = COOKIE, required = false) UUID cookie) {
-        return mapper.alerts(infrastructure.alerts(actors.current(cookie)));
+    Alerts alerts(Workspace.Context actor) {
+        return mapper.alerts(infrastructure.alerts(actor));
     }
 }
 

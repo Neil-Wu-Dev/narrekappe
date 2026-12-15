@@ -17,7 +17,8 @@ public class ApiErrors {
     ResponseEntity<Problem> platform(PlatformException error) {
         HttpStatus status = switch (error.code()) {
             case INVALID_INPUT -> HttpStatus.BAD_REQUEST;
-            case SESSION_REQUIRED -> HttpStatus.UNAUTHORIZED;
+            case SESSION_REQUIRED, INVALID_CREDENTIALS -> HttpStatus.UNAUTHORIZED;
+            case TOO_MANY_REQUESTS -> HttpStatus.TOO_MANY_REQUESTS;
             case MODE_REQUIRED -> HttpStatus.FORBIDDEN;
             case NOT_FOUND, LAB_NOT_FOUND -> HttpStatus.NOT_FOUND;
             case CONFLICT -> HttpStatus.CONFLICT;

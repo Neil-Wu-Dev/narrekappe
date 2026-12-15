@@ -13,41 +13,60 @@ import java.time.Duration;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.scheduling.annotation.EnableScheduling;
+import org.springframework.security.crypto.password.Pbkdf2PasswordEncoder;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.json.JsonMapper;
 
 @Configuration(proxyBeanMethods = false)
+@EnableScheduling
 class Dependencies {
     @Bean PlatformMapper platformMapper() { return new PlatformMapper(); }
     @Bean PersistenceMapper persistenceMapper() { return new PersistenceMapper(); }
     @Bean OrchestratorMapper orchestratorMapper() { return new OrchestratorMapper(); }
 
-    @Bean JpaPlatformRepository platformRepository(EntityManager db, GuestRows guests, PersistenceMapper mapper) {
-        return new JpaPlatformRepository(db, guests, mapper);
+    @Bean JpaPlatformRepository platformRepository(EntityManager db, PersistenceMapper mapper) {
+        return new JpaPlatformRepository(db, mapper);
     }
 
-    @Bean ActorContextProvider actorContextProvider(ActorRepository actors) {
-        return new GuestActorContextProvider(actors);
+    @Bean IdentityRepository identityRepository(JdbcClient db) { return new JdbcIdentityRepository(db); }
+
+    @Bean ActorContextProvider actorContextProvider(IdentityRepository identity, PlatformTransactionManager manager) {
+        var passwords = new Pbkdf2PasswordEncoder("", 16, 600_000, Pbkdf2PasswordEncoder.SecretKeyFactoryAlgorithm.PBKDF2WithHmacSHA256);
+        return new Authentication(identity, passwords, new TransactionTemplate(manager));
     }
 
-    @Bean CatalogService catalogService(AssignmentRepository assignments) {
-        return new AssignmentCatalog(assignments);
+    @Bean WorkspaceAccess workspaceAccess(IdentityRepository identity) { return new WorkspaceAccess(identity); }
+
+    @Bean WorkspaceService workspaceService(IdentityRepository identity, AttemptRepository attempts,
+                                             WorkspaceAccess access, LabService labs) {
+        return new WorkspaceManagement(identity, attempts, access, labs);
     }
 
-    @Bean LearningService learningService(ActorRepository actors, AssignmentRepository assignments,
-                                           AttemptRepository attempts, LabRepository labs) {
-        return new Learning(actors, assignments, attempts, labs);
+    @Bean LabCleanup labCleanup(WorkspaceService workspaces) { return new LabCleanup(workspaces); }
+
+    @Bean CatalogService catalogService(AssignmentRepository assignments, WorkspaceAccess access) {
+        return new AssignmentCatalog(assignments, access);
     }
 
-    @Bean LabStateStore labStateStore(AttemptRepository attempts, LabRepository labs) {
-        return new PersistedLabState(attempts, labs);
+    @Bean LearningService learningService(IdentityRepository identity, WorkspaceAccess access,
+                                          AssignmentRepository assignments, AttemptRepository attempts, LabRepository labs) {
+        return new Learning(identity, access, assignments, attempts, labs);
+    }
+
+    @Bean LabStateStore labStateStore(AttemptRepository attempts, LabRepository labs, WorkspaceAccess access) {
+        return new PersistedLabState(attempts, labs, access);
     }
 
     @Bean LabService labService(LabStateStore state, OrchestratorGateway orchestrator) {
         return new Labs(state, orchestrator);
     }
 
-    @Bean InfrastructureService infrastructureService(OrchestratorGateway orchestrator) {
-        return new Infrastructure(orchestrator);
+    @Bean InfrastructureService infrastructureService(OrchestratorGateway orchestrator, WorkspaceAccess access,
+                                                       AttemptRepository attempts) {
+        return new Infrastructure(orchestrator, access, attempts);
     }
 
     @Bean OrchestratorGateway orchestratorGateway(JsonMapper json, OrchestratorMapper mapper,

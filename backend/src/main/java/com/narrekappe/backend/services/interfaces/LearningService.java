@@ -5,10 +5,9 @@ import java.util.List;
 import java.util.UUID;
 
 public interface LearningService {
-    Attempt start(GuestSession actor, UUID assignmentId);
-    Attempt get(GuestSession actor, UUID attemptId);
-    Attempt submit(GuestSession actor, UUID attemptId, Attempt.Submission submission);
-    Progress progress(GuestSession actor);
-    List<Progress> groupProgress(GuestSession actor);
+    Attempt start(Workspace.Context actor, UUID assignmentId);
+    Attempt get(Workspace.Context actor, UUID attemptId);
+    Attempt submit(Workspace.Context actor, UUID attemptId, Attempt.Submission submission);
+    Progress progress(Workspace.Context actor);
+    List<Workspace.Student> groupProgress(Workspace.Context actor);
 }
-

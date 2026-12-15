@@ -10,8 +10,9 @@ export class ApiError extends Error {
   }
 }
 
-async function request(path, { method = 'GET', body, signal } = {}) {
+async function request(path, { method = 'GET', body, signal, workspace } = {}) {
   const headers = { Accept: 'application/json' };
+  if (workspace) headers['X-Workspace-Id'] = workspace;
   if (method !== 'GET') headers['X-Narrekappe-Request'] = '1';
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   const timeout = AbortSignal.timeout(30000);
@@ -35,6 +36,9 @@ async function request(path, { method = 'GET', body, signal } = {}) {
     }
   }
   if (!res.ok) {
+    if (data?.code === 'SESSION_REQUIRED' && !(path === '/session' && method === 'GET')) {
+      window.dispatchEvent(new Event('narrekappe:session-expired'));
+    }
     throw new ApiError(data?.message || data?.detail || `The platform API returned HTTP ${res.status}.`,
       data?.code || 'BACKEND_ERROR', res.status, data?.fields);
   }
@@ -48,21 +52,34 @@ const editPath = (id, revision) => assignments + '/' + encodeURIComponent(id) + 
 
 export const api = {
   session: signal => request('/session', { signal }),
-  selectMode: mode => request('/session', { method: 'POST', body: { mode } }),
-  assignments: signal => request('/assignments', { signal }),
-  progress: signal => request('/progress', { signal }),
-  startAttempt: assignmentId => request('/attempts', { method: 'POST', body: { assignmentId } }),
-  attempt: (id, signal) => request(attemptPath(id), { signal }),
-  submit: (id, answers, manualCompletion = false) =>
-    request(attemptPath(id) + '/submission', { method: 'PUT', body: { answers, manualCompletion } }),
-  lab: (id, signal) => request(attemptPath(id) + '/lab', { signal }),
-  labAction: (id, action) => request(attemptPath(id) + '/lab/' + action, { method: 'POST' }),
-  adminAssignments: signal => request(assignments, { signal }),
-  createAssignment: body => request(assignments, { method: 'POST', body }),
-  editAssignment: (id, revision, body) => request(editPath(id, revision), { method: 'PUT', body }),
-  archiveAssignment: (id, revision) => request(editPath(id, revision), { method: 'DELETE' }),
-  groupProgress: signal => request('/admin/progress', { signal }),
-  monitoring: signal => request('/admin/monitoring', { signal }),
-  alerts: signal => request('/admin/alerts', { signal }),
+  register: body => request('/session/register', { method: 'POST', body }),
+  login: body => request('/session/login', { method: 'POST', body }),
+  logout: () => request('/session', { method: 'DELETE' }),
+  renameProfile: name => request('/session', { method: 'PATCH', body: { name } }),
+  workspaces: signal => request('/workspaces', { signal }),
 };
 
+export function workspaceApi(workspace) {
+  const scoped = (path, options) => request(path, { ...options, workspace });
+  return {
+    assignments: signal => scoped('/assignments', { signal }),
+    progress: signal => scoped('/progress', { signal }),
+    startAttempt: assignmentId => scoped('/attempts', { method: 'POST', body: { assignmentId } }),
+    attempt: (id, signal) => scoped(attemptPath(id), { signal }),
+    submit: (id, answers, manualCompletion = false) =>
+      scoped(attemptPath(id) + '/submission', { method: 'PUT', body: { answers, manualCompletion } }),
+    lab: (id, signal) => scoped(attemptPath(id) + '/lab', { signal }),
+    labAction: (id, action) => scoped(attemptPath(id) + '/lab/' + action, { method: 'POST' }),
+    adminAssignments: signal => scoped(assignments, { signal }),
+    createAssignment: body => scoped(assignments, { method: 'POST', body }),
+    editAssignment: (id, revision, body) => scoped(editPath(id, revision), { method: 'PUT', body }),
+    archiveAssignment: (id, revision) => scoped(editPath(id, revision), { method: 'DELETE' }),
+    groupProgress: signal => scoped('/admin/progress', { signal }),
+    monitoring: signal => scoped('/admin/monitoring', { signal }),
+    alerts: signal => scoped('/admin/alerts', { signal }),
+    renameWorkspace: name => scoped('/admin/workspace', { method: 'PATCH', body: { name } }),
+    addStudent: email => scoped('/admin/students', { method: 'POST', body: { email } }),
+    removeStudent: id => scoped('/admin/students/' + encodeURIComponent(id), { method: 'DELETE' }),
+    cleanup: signal => scoped('/admin/students/cleanup', { signal }),
+  };
+}

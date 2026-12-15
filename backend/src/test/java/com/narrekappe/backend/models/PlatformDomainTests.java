@@ -103,15 +103,16 @@ class PlatformDomainTests {
     void practicalCompletionNeedsConfirmationFromThatAttemptWithoutPendingCommands() {
         var assignment = Assignment.create(new Assignment.Edit("Practical exercise", "Mission", "", "Defense",
                 Assignment.Difficulty.MEDIUM, Assignment.Type.PRACTICAL, 30, "template", true, List.of()));
-        var actor = GuestSession.create(GuestSession.Mode.STUDENT);
-        var attempt = Attempt.start(actor.studentId(), assignment);
+        var student = new Account(UUID.randomUUID(), "Student", "student@example.invalid", Account.Role.STUDENT);
+        var actor = new Workspace.Context(student, UUID.randomUUID());
+        var attempt = Attempt.start(student.id(), assignment);
         var stopped = new LabSession(attempt.id().toString(), "slot", LabSession.Status.STOPPED, null, null, null);
         var lab = new LabRecord(attempt.id(), stopped, null, null);
         var submission = new Attempt.Submission(Map.of(), true);
         assertThrows(PlatformException.class, () -> attempt.submit(submission, null));
 
         var start = lab.claim(LabSession.Operation.START);
-        assertEquals(actor.studentId(), start.dispatch(attempt, actor).launch().studentId());
+        assertEquals(student.id(), start.dispatch(attempt, actor).launch().studentId());
         assertThrows(PlatformException.class, () -> attempt.submit(submission, start));
         var complete = attempt.submit(submission, lab);
         assertFalse(complete.completedAt().isBefore(attempt.startedAt()));
@@ -121,17 +122,26 @@ class PlatformDomainTests {
 
     @Test
     void progressCountsArchivedWorkAndRejectsAttemptsFromOtherStudents() {
-        var actor = GuestSession.create(GuestSession.Mode.STUDENT);
-        var admin = actor.selectMode(GuestSession.Mode.ADMIN);
-        assertEquals(actor.studentId(), admin.studentId());
-        assertThrows(PlatformException.class, () -> admin.requireMode(GuestSession.Mode.STUDENT));
+        var actor = new Account(UUID.randomUUID(), "Student", "student@example.invalid", Account.Role.STUDENT);
+        assertEquals(actor.id(), actor.rename("Renamed Student").id());
+        assertThrows(PlatformException.class, () -> actor.requireRole(Account.Role.ADMIN));
         var assignment = Assignment.create(theory(12, true, List.of(question(null))));
-        var attempted = Attempt.start(actor.studentId(), assignment);
-        var progress = new Progress(actor.studentId(), Set.of(UUID.randomUUID()), List.of(attempted));
+        var attempted = Attempt.start(actor.id(), assignment);
+        var progress = new Progress(actor.id(), Set.of(UUID.randomUUID()), List.of(attempted));
         assertEquals(2, progress.total());
         assertEquals(1, progress.inProgress());
         assertEquals(0, progress.completed());
         assertThrows(PlatformException.class, () -> new Progress(UUID.randomUUID(), Set.of(), List.of(attempted)));
+    }
+
+    @Test
+    void membershipDoesNotReactivateBeforeLabCleanup() {
+        var active = new Workspace.Membership(UUID.randomUUID(), UUID.randomUUID(), null, false);
+        assertThrows(PlatformException.class, active::reactivate);
+        var removed = active.revoke(true);
+        assertFalse(removed.active());
+        assertThrows(PlatformException.class, removed::reactivate);
+        assertEquals(active, removed.finishCleanup().reactivate());
     }
 
     @Test

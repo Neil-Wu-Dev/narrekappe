@@ -4,7 +4,6 @@ import com.narrekappe.backend.models.*;
 import java.util.List;
 
 public interface InfrastructureService {
-    TrainingEnvironment monitoring(GuestSession actor);
-    List<InfrastructureAlert> alerts(GuestSession actor);
+    List<LabSession> monitoring(Workspace.Context actor);
+    List<InfrastructureAlert> alerts(Workspace.Context actor);
 }
-
