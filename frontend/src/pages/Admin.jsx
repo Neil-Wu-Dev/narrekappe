@@ -1,68 +1,36 @@
 import { useState } from 'react';
-import { api } from '../api/client';
+import { WorkspaceName } from '../components/WorkspaceManagement';
 import { useResource } from '../hooks/useResource';
-import { Connection, display, ErrorMessage, percent, ProgressBar, Resource } from '../components/Common';
+import { Connection, display, ErrorMessage, Resource } from '../components/Common';
 import { LabControls } from './Student';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export function AdminDashboard() {
+export function AdminDashboard({ api, workspace, path, onWorkspaceUpdated, onWorkspaceDeleted }) {
   const catalog = useResource(api.adminAssignments);
   const progress = useResource(api.groupProgress);
   const monitoring = useResource(api.monitoring, 10000);
   const alerts = useResource(api.alerts, 10000);
-  const [editor, setEditor] = useState(null);
   const [lab, setLab] = useState(null);
-  const [feedback, setFeedback] = useState('');
-
-  function saved(message) {
-    setEditor(null);
-    setFeedback(message);
-    catalog.reload();
-    progress.reload();
-  }
 
   return <main className="shell">
     <div className="page-heading">
-      <div><h1>Admin Dashboard</h1><p className="muted">Manage assignments, review learning progress and monitor the training environment.</p></div>
-      <button className="button" onClick={() => { setFeedback(''); setEditor('new'); }}>+ Create Assignment</button>
+      <div><h1>{workspace.name}</h1><p className="muted">Manage your assignments, students and lab activity.</p></div>
     </div>
+    <nav className="management-links" aria-label="Workspace management">
+      <a className="button" href={'#' + path + '/assignments'}>Assignment Management</a>
+      <a className="button" href={'#' + path + '/students'}>Student Management</a>
+    </nav>
+    <WorkspaceName api={api} workspace={workspace} onUpdated={onWorkspaceUpdated} onDeleted={onWorkspaceDeleted} />
     <section aria-label="Overview" className="panel admin-overview">
-      <Overview label="Student sessions" resource={progress} value={data => data.length} />
+      <Overview label="Students" resource={progress} value={data => data.length} />
       <Overview label="Assignments" resource={catalog} value={data => data.length} />
-      <Overview label="Occupied lab slots" resource={monitoring} value={data => `${data.slots.used} / ${data.slots.total}`} />
+      <Overview label="Active labs" resource={monitoring} value={data => data.labs.filter(lab => lab.labStatus !== 'stopped').length} />
     </section>
     <div className="admin-grid">
       <section className="panel admin-panel">
-        <h2>Assignment Management</h2>
-        {feedback && <p className="notice good" role="status">{feedback}</p>}
-        <Resource resource={catalog} label="assignments">{items => items.length ? <ul className="stack">
-          {items.map(({ id, content, ...rest }) => <li className="list-row" key={id}>
-            <div><strong>{content.title}</strong><small className="capitalize">{content.topic} · {display(content.type)} · {content.published ? 'Published' : 'Unpublished'}</small></div>
-            <button className="button compact secondary" onClick={() => { setFeedback(''); setEditor({ id, content, ...rest }); }}>Manage</button>
-          </li>)}
-        </ul> : <p className="muted">Create an assignment to begin building your catalog.</p>}</Resource>
-      </section>
-      <section className="panel admin-panel">
-        <h2>Student Progress</h2>
-        <Resource resource={progress} label="student progress">{students => students.length ? <ul className="stack">
-          {students.map(student => <li className="student-row" key={student.studentId}>
-            <div className="split"><strong title={student.studentId}>Student {student.studentId.slice(0, 8)}</strong><span>{percent(student.completed, student.total)}%</span></div>
-            <ProgressBar value={percent(student.completed, student.total)} label={`Progress for ${student.studentId}`} />
-            <small className="muted">{student.completed} of {student.total} completed · {student.inProgress} in progress</small>
-          </li>)}
-        </ul> : <p className="muted">No student sessions yet.</p>}</Resource>
-      </section>
-      <section className="panel admin-panel">
-        <div className="split"><h2>Monitoring</h2><Connection resource={monitoring} /></div>
+        <div className="split"><h2>Workspace Labs</h2><Connection resource={monitoring} /></div>
         <Resource resource={monitoring} label="environment metrics">{data => <>
-          <p className="muted">{data.slots.total} total slots · {data.slots.used} occupied · {data.slots.free} free</p>
-          <div className="server-metrics">
-            {[['CPU', 'cpu', 'yellow'], ['Memory', 'ram', 'cyan'], ['Storage', 'storage', 'pink']].map(([name, key, color]) =>
-              <div key={key}><div className="split"><span>{name}</span><strong>{data.server[key]}%</strong></div>
-                <ProgressBar value={data.server[key]} label={name + ' usage'} color={color} /></div>)}
-          </div>
-          <h3>Lab / Machine Management</h3>
           {data.labs.length ? <ul className="stack">{data.labs.map(item =>
             <li className="list-row" key={item.attemptId}>
               <div><strong>{item.slotId}</strong> <span className="capitalize">{display(item.labStatus)}</span>
@@ -73,7 +41,7 @@ export function AdminDashboard() {
         </>}</Resource>
         {lab && <div className="lab-panel inset">
           <button className="text-button" onClick={() => setLab(null)}>Close lab controls</button>
-          <LabControls key={lab} id={lab} admin onUpdate={monitoring.reload} />
+          <LabControls key={lab} api={api} id={lab} admin onUpdate={monitoring.reload} />
         </div>}
       </section>
       <section className="panel admin-panel">
@@ -85,8 +53,95 @@ export function AdminDashboard() {
         </ul> : <p className="muted">No alerts reported.</p>}</Resource>
       </section>
     </div>
-    {editor && <AssignmentEditor key={editor.id || 'new'} assignment={editor === 'new' ? null : editor}
-      onCancel={() => setEditor(null)} onSaved={saved} />}
+  </main>;
+}
+
+export function AssignmentManagementPage({ api, path }) {
+  const catalog = useResource(api.adminAssignments);
+  const topics = useResource(api.topics);
+  const [editor, setEditor] = useState(null);
+  const [feedback, setFeedback] = useState('');
+  const [topicName, setTopicName] = useState('');
+  const [topicError, setTopicError] = useState(null);
+  const [topicBusy, setTopicBusy] = useState(false);
+  const [deleting, setDeleting] = useState(null);
+
+  async function changeTopic(event) {
+    event.preventDefault();
+    setTopicBusy(true);
+    setTopicError(null);
+    try {
+      if (deleting) {
+        await api.deleteTopic(deleting);
+        setDeleting(null);
+      } else {
+        await api.createTopic(topicName.trim());
+        setTopicName('');
+      }
+      topics.reload();
+    } catch (problem) {
+      setTopicError(problem);
+    } finally {
+      setTopicBusy(false);
+    }
+  }
+
+  return <main className="shell">
+    <a className="back" href={'#' + path}>← Back to workspace</a>
+    <div className="page-heading management-heading">
+      <h1>Assignment Management</h1>
+      <button className="button" disabled={!topics.data?.length} onClick={() => { setFeedback(''); setEditor('new'); }}>
+        + Create Assignment
+      </button>
+    </div>
+    <div className="management-grid">
+      <section className="panel admin-panel management-list">
+        <h2>Assignments</h2>
+        {feedback && <p className="notice good" role="status">{feedback}</p>}
+        <Resource resource={catalog} label="assignments">{items => items.length ? <ul className="stack">
+          {items.map(item => <li className="list-row" key={item.id}>
+            <div><strong>{item.content.title}</strong><small>{item.content.topic} · <span className="capitalize">{display(item.content.type)}</span>
+              {' · '}{item.content.published ? 'Published' : 'Unpublished'}</small></div>
+            <button className="button compact secondary" onClick={() => { setFeedback(''); setEditor(item); }} disabled={!topics.data}>Manage</button>
+          </li>)}
+        </ul> : <p className="muted">No assignments yet.</p>}</Resource>
+      </section>
+      <section className="panel admin-panel">
+        <h2>Topics</h2>
+        <form className="portal-form" onSubmit={changeTopic}>
+          <label>New topic<input value={topicName} maxLength={20} required pattern="[A-Za-z0-9 &amp;\-]+"
+            className="topic-input" onChange={event => setTopicName(event.target.value)} aria-describedby="topic-guidance" /></label>
+          <small id="topic-guidance" className="muted">1–20 characters. Use letters, digits, spaces, &amp; or hyphens.</small>
+          <button className="button compact" disabled={topicBusy || Boolean(deleting)}>Add Topic</button>
+        </form>
+        {!deleting && <ErrorMessage error={topicError} />}
+        <Resource resource={topics} label="topics">{items => items.length ? <ul className="stack">
+          {items.map(({ name }) => <li className="list-row" key={name}>
+            <strong>{name}</strong>
+            <button className="button secondary compact" aria-label={`Delete topic ${name}`} disabled={topicBusy}
+              onClick={() => { setTopicError(null); setDeleting(name); }}>Delete</button>
+          </li>)}
+        </ul> : <p className="muted">Add a topic to start creating assignments.</p>}</Resource>
+      </section>
+    </div>
+    {editor && <AssignmentEditor api={api} key={editor.id || 'new'} assignment={editor === 'new' ? null : editor} topics={topics.data}
+      onCancel={() => setEditor(null)} onSaved={message => {
+        setEditor(null);
+        setFeedback(message);
+        catalog.reload();
+      }} />}
+    {deleting && <dialog className="editor confirm-dialog" aria-labelledby="delete-topic-title"
+      ref={element => { if (element && !element.open) element.showModal(); }}
+      onCancel={event => { event.preventDefault(); if (!topicBusy) { setDeleting(null); setTopicError(null); } }}>
+      <h2 id="delete-topic-title">Delete {deleting}?</h2>
+      <p className="muted">Only topics with no assignments using them can be deleted.</p>
+      <ErrorMessage error={topicError} />
+      <form className="actions" onSubmit={changeTopic}>
+        <button type="button" className="button secondary compact" disabled={topicBusy}
+          onClick={() => { setDeleting(null); setTopicError(null); }}>Cancel</button>
+        <button className="button compact" disabled={topicBusy}>{topicBusy ? 'Deleting…' : 'Delete Topic'}</button>
+      </form>
+    </dialog>}
   </main>;
 }
 
@@ -105,7 +160,7 @@ function newQuestion() {
     options: ['', ''], correctAnswer: '', points: 1, correctOption: '' };
 }
 
-function AssignmentEditor({ assignment, onCancel, onSaved }) {
+function AssignmentEditor({ api, assignment, topics, onCancel, onSaved }) {
   const [draft, setDraft] = useState(() => {
     const content = assignment?.content ?? newAssignment();
     return { ...content, questions: content.questions.map(question => ({
@@ -114,7 +169,7 @@ function AssignmentEditor({ assignment, onCancel, onSaved }) {
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
-  const [confirmArchive, setConfirmArchive] = useState(false);
+  const [confirmation, setConfirmation] = useState(null);
   const practical = draft.type === 'PRACTICAL';
 
   function change(field, value) {
@@ -149,12 +204,14 @@ function AssignmentEditor({ assignment, onCancel, onSaved }) {
     }
   }
 
-  async function archive() {
+  async function applyRemoval() {
     setBusy(true);
     setError(null);
     try {
-      await api.archiveAssignment(assignment.id, assignment.revisionId);
-      onSaved('Assignment unpublished.');
+      const deleting = confirmation === 'delete';
+      const action = deleting ? api.deleteAssignment : api.archiveAssignment;
+      await action(assignment.id, assignment.revisionId);
+      onSaved(deleting ? 'Assignment deleted. Student history was kept.' : 'Assignment unpublished.');
     } catch (error) {
       setError(error);
     } finally {
@@ -172,7 +229,10 @@ function AssignmentEditor({ assignment, onCancel, onSaved }) {
       <fieldset disabled={busy} className="form-fields">
         <div className="form-grid">
           <label>Title<input required maxLength={160} value={draft.title} onChange={event => change('title', event.target.value)} /></label>
-          <label>Topic<input required maxLength={80} value={draft.topic} onChange={event => change('topic', event.target.value)} /></label>
+          <label>Topic<select className="topic-select" required value={draft.topic} onChange={event => change('topic', event.target.value)}>
+            <option value="" disabled>Select a topic</option>
+            {topics.map(({ name }) => <option key={name} value={name}>{name}</option>)}
+          </select></label>
           <label>Assignment type<select value={draft.type} onChange={event => change('type', event.target.value)}>
             <option value="THEORY">Theoretical</option><option value="PRACTICAL">Practical</option></select></label>
           <label>Difficulty<select value={draft.difficulty} onChange={event => change('difficulty', event.target.value)}>
@@ -198,11 +258,19 @@ function AssignmentEditor({ assignment, onCancel, onSaved }) {
       <div className="actions">
         <button className="button" disabled={busy}>{busy ? 'Saving…' : 'Save Assignment'}</button>
         {assignment?.content.published && <button type="button" className="button secondary" disabled={busy}
-          onClick={() => setConfirmArchive(value => !value)}>Unpublish</button>}
+          onClick={() => setConfirmation('archive')}>Unpublish</button>}
+        {assignment && <button type="button" className="button secondary" disabled={busy}
+          onClick={() => setConfirmation('delete')}>Delete Assignment</button>}
       </div>
-      {confirmArchive && <div className="notice archive-prompt">
-        <p>Remove this assignment from the student catalog? Existing attempts will remain available.</p>
-        <button className="button secondary compact" type="button" disabled={busy} onClick={archive}>Confirm Unpublish</button>
+      {confirmation && <div className="notice archive-prompt">
+        <p>{confirmation === 'delete' ? 'Delete this assignment? Existing attempts will remain available.'
+          : 'Unpublish this assignment? Existing attempts will remain available.'}</p>
+        <div className="actions">
+          <button className="button secondary compact" type="button" disabled={busy} onClick={() => setConfirmation(null)}>Cancel</button>
+          <button className="button compact" type="button" disabled={busy} onClick={applyRemoval}>
+            {confirmation === 'delete' ? 'Confirm Deletion' : 'Confirm Unpublish'}
+          </button>
+        </div>
       </div>}
     </form>
   </dialog>;

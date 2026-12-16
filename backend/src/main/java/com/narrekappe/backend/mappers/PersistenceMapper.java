@@ -5,17 +5,6 @@ import com.narrekappe.backend.repositories.persistence.Rows;
 import java.util.UUID;
 
 public final class PersistenceMapper {
-    public GuestSession guest(Rows.Guest row) {
-        return new GuestSession(row.id, row.studentId, row.mode, row.createdAt);
-    }
-
-    public void guest(GuestSession model, Rows.Guest row) {
-        row.id = model.id();
-        row.studentId = model.studentId();
-        row.mode = model.mode();
-        row.createdAt = model.createdAt();
-    }
-
     public Assignment assignment(Rows.Revision row) {
         return new Assignment(row.assignmentId, row.id, row.title, row.description, row.material,
                 row.topic, row.difficulty, row.kind, row.estimatedMinutes, row.templateId, row.published,

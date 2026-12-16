@@ -1,6 +1,10 @@
 package com.narrekappe.backend.config;
 
 import com.narrekappe.backend.exceptions.PlatformException;
+import com.narrekappe.backend.api.v1.WorkspaceContextResolver;
+import com.narrekappe.backend.services.interfaces.ActorContextProvider;
+import java.util.List;
+import org.springframework.web.method.support.HandlerMethodArgumentResolver;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.Set;
@@ -12,6 +16,15 @@ import static com.narrekappe.backend.exceptions.PlatformException.Code.MODE_REQU
 
 @Configuration(proxyBeanMethods = false)
 class ApiConfiguration implements WebMvcConfigurer {
+    private final ActorContextProvider accounts;
+
+    ApiConfiguration(ActorContextProvider accounts) { this.accounts = accounts; }
+
+    @Override
+    public void addArgumentResolvers(List<HandlerMethodArgumentResolver> resolvers) {
+        resolvers.add(new WorkspaceContextResolver(accounts));
+    }
+
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(new HandlerInterceptor() {

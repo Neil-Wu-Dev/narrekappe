@@ -1,52 +1,55 @@
 package com.narrekappe.backend.api.v1.endpoints;
 
 import com.narrekappe.backend.mappers.PlatformMapper;
+import com.narrekappe.backend.models.Workspace;
 import com.narrekappe.backend.schemas.PlatformSchemas.*;
 import com.narrekappe.backend.services.interfaces.*;
 import jakarta.validation.Valid;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.*;
-import static com.narrekappe.backend.api.v1.endpoints.SessionEndpoint.COOKIE;
 
 @RestController
 @RequestMapping("/api/v1")
 public class LearningEndpoint {
-    private final ActorContextProvider actors;
     private final LearningService learning;
     private final PlatformMapper mapper;
 
-    public LearningEndpoint(ActorContextProvider actors, LearningService learning, PlatformMapper mapper) {
-        this.actors = actors;
+    public LearningEndpoint(LearningService learning, PlatformMapper mapper) {
         this.learning = learning;
         this.mapper = mapper;
     }
 
     @PostMapping("/attempts")
-    AttemptView start(@CookieValue(name = COOKIE, required = false) UUID cookie,
+    AttemptView start(Workspace.Context actor,
                       @Valid @RequestBody StartAttempt request) {
-        return mapper.attempt(learning.start(actors.current(cookie), request.assignmentId()));
+        return mapper.attempt(learning.start(actor, request.assignmentId()));
     }
 
     @GetMapping("/attempts/{id}")
-    AttemptView attempt(@CookieValue(name = COOKIE, required = false) UUID cookie, @PathVariable UUID id) {
-        return mapper.attempt(learning.get(actors.current(cookie), id));
+    AttemptView attempt(Workspace.Context actor, @PathVariable UUID id) {
+        return mapper.attempt(learning.get(actor, id));
+    }
+
+    @GetMapping("/admin/attempts/{id}")
+    AttemptView review(Workspace.Context actor, @PathVariable UUID id) {
+        return mapper.attempt(learning.review(actor, id));
     }
 
     @PutMapping("/attempts/{id}/submission")
-    AttemptView submit(@CookieValue(name = COOKIE, required = false) UUID cookie, @PathVariable UUID id,
+    AttemptView submit(Workspace.Context actor, @PathVariable UUID id,
                        @Valid @RequestBody SubmitAttempt input) {
-        return mapper.attempt(learning.submit(actors.current(cookie), id, mapper.submission(input)));
+        return mapper.attempt(learning.submit(actor, id, mapper.submission(input)));
     }
 
     @GetMapping("/progress")
-    ProgressView progress(@CookieValue(name = COOKIE, required = false) UUID cookie) {
-        return mapper.progress(learning.progress(actors.current(cookie)));
+    ProgressView progress(Workspace.Context actor) {
+        return mapper.progress(learning.progress(actor));
     }
 
     @GetMapping("/admin/progress")
-    List<ProgressView> group(@CookieValue(name = COOKIE, required = false) UUID cookie) {
-        return learning.groupProgress(actors.current(cookie)).stream().map(mapper::progress).toList();
+    List<StudentProgress> group(Workspace.Context actor) {
+        return learning.groupProgress(actor).stream().map(mapper::studentProgress).toList();
     }
 }
 

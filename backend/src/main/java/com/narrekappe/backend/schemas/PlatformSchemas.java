@@ -2,20 +2,41 @@ package com.narrekappe.backend.schemas;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.narrekappe.backend.models.Assignment;
-import com.narrekappe.backend.models.GuestSession;
+import com.narrekappe.backend.models.Account;
 import com.narrekappe.backend.models.Question;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 public final class PlatformSchemas {
     private PlatformSchemas() {}
 
-    public record SelectMode(@NotNull GuestSession.Mode mode) {}
-    public record Session(GuestSession.Mode mode, UUID studentId) {}
+    public record Register(@NotBlank @Size(max = 100) String name, @NotBlank @Email @Size(max = 254) String email,
+                           @NotNull Account.Role role, @NotBlank @Size(max = 256) String password) {
+        public Register { if (email != null) email = email.strip(); }
+        @Override public String toString() { return "Register[redacted]"; }
+    }
+    public record Credentials(@NotBlank @Email @Size(max = 254) String email,
+                              @NotBlank @Size(max = 256) String password) {
+        public Credentials { if (email != null) email = email.strip(); }
+        @Override public String toString() { return "Credentials[redacted]"; }
+    }
+    public record Name(@NotBlank @Size(max = 100) String name) {}
+    public record TopicName(@NotBlank @Size(max = 80) String name) {}
+    public record StudentSelection(@NotEmpty @Size(max = 100) Set<@NotNull UUID> studentIds) {}
+    public record RemovedStudents(int removed, long cleanupPending) {}
+    public record StudentEmail(@NotBlank @Email @Size(max = 254) String email) {
+        public StudentEmail { if (email != null) email = email.strip(); }
+    }
+    public record Profile(UUID id, String name, String email, Account.Role role) {}
+    public record Space(UUID id, String name, String ownerName) {}
+    public record Message(String message) {}
+    public record RemovedStudent(boolean cleanupPending) {}
+    public record CleanupStatus(long pending) {}
     public record QuestionInput(UUID id, @NotBlank @Size(max = 4000) String prompt,
                                 @NotNull Question.Type type,
                                 @NotNull @Size(max = 20) List<@NotBlank @Size(max = 500) String> options,
@@ -38,15 +59,18 @@ public final class PlatformSchemas {
                                 boolean manualCompletion) {}
     public record AttemptSummary(UUID id, AssignmentSummary assignment, Instant startedAt, Instant completedAt,
                                  Integer score, Integer maxScore) {}
-    public record AttemptView(AttemptSummary attempt, StudentAssignment assignment, Map<UUID, String> answers) {}
-    public record ProgressView(UUID studentId, long total, long completed, long inProgress, List<AttemptSummary> attempts) {}
+    public record QuestionResult(UUID questionId, String correctAnswer, boolean correct, int earnedPoints) {}
+    public record AttemptView(AttemptSummary attempt, StudentAssignment assignment, Map<UUID, String> answers,
+                              List<QuestionResult> results, long incorrectCount) {}
+    public record ProgressView(UUID studentId, long total, long completed, long inProgress, List<AttemptSummary> attempts,
+                               List<AssignmentSummary> catalog, long earnedPoints, long possiblePoints) {}
+    public record StudentProgress(UUID studentId, String name, String email, long total, long completed,
+                                  long inProgress, List<AttemptSummary> attempts, long earnedPoints, long possiblePoints) {}
 
     public record LabView(String slotId, String labStatus, String studentVmStatus, String targetVmStatus,
                           String connectUrl, String pendingOperation, boolean canStart, boolean canStop,
                           boolean canReset) {}
-    public record Monitoring(Slots slots, Server server, List<MonitoredLab> labs) {}
-    public record Slots(int total, int used, int free) {}
-    public record Server(int cpu, int ram, int storage) {}
+    public record Monitoring(List<MonitoredLab> labs) {}
     public record MonitoredLab(String attemptId, String slotId, String labStatus, StudentVm studentVM, TargetVm targetVM) {}
     public record StudentVm(String status, int cpu) {}
     public record TargetVm(String status) {}

@@ -3,6 +3,7 @@ package com.narrekappe.backend.models;
 import com.narrekappe.backend.exceptions.PlatformException;
 import java.time.Instant;
 import java.util.Map;
+import java.util.List;
 import java.util.UUID;
 import static com.narrekappe.backend.exceptions.PlatformException.Code.*;
 
@@ -41,12 +42,12 @@ public record Attempt(UUID id, UUID studentId, Assignment assignment, Instant st
         return assignment.requiresLab();
     }
 
-    public boolean belongsTo(GuestSession actor) {
-        return studentId.equals(actor.studentId());
+    public boolean belongsTo(Workspace.Context actor) {
+        return studentId.equals(actor.account().id());
     }
 
-    public boolean labVisibleTo(GuestSession actor) {
-        return requiresLab() && (actor.mode() == GuestSession.Mode.ADMIN || belongsTo(actor));
+    public boolean labVisibleTo(Workspace.Context actor) {
+        return requiresLab() && (actor.account().role() == Account.Role.ADMIN || belongsTo(actor));
     }
 
     LabSession.Launch launch() {
@@ -58,6 +59,16 @@ public record Attempt(UUID id, UUID studentId, Assignment assignment, Instant st
 
     public Integer maximumScore() {
         return requiresLab() ? null : assignment.maximumScore();
+    }
+
+    public List<QuestionResult> results() {
+        if (!completed() || requiresLab()) return List.of();
+        return assignment.questions().stream().map(question -> new QuestionResult(question.id(),
+                question.correctAnswer(), question.grade(answers.get(question.id())))).toList();
+    }
+
+    public record QuestionResult(UUID questionId, String correctAnswer, int earnedPoints) {
+        public boolean correct() { return earnedPoints > 0; }
     }
 
     public Attempt submit(Submission submission, LabRecord lab) {
