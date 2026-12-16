@@ -9,6 +9,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.Set;
 import org.springframework.transaction.annotation.Transactional;
 import static com.narrekappe.backend.exceptions.PlatformException.Code.*;
 import static com.narrekappe.backend.models.Account.Role.ADMIN;
@@ -30,18 +31,29 @@ public class WorkspaceManagement implements WorkspaceService {
     @Override public List<Workspace> list(Account account) { return identity.spaces(account); }
 
     @Override @Transactional
+    public Workspace create(Account owner, String name) {
+        return identity.saveWorkspace(Workspace.create(owner, name));
+    }
+
+    @Override @Transactional
+    public void delete(Workspace.Context actor) {
+        var space = access.require(actor, ADMIN, true);
+        space.requireDeletable(identity.pendingCount(space.id()) > 0 || attempts.hasOpenLabs(space.id()));
+        identity.retireWorkspace(space, Instant.now());
+    }
+
+    @Override @Transactional
     public Workspace rename(Workspace.Context actor, String name) {
-        return identity.saveWorkspace(access.require(actor, ADMIN, false).rename(actor.account(), name));
+        return identity.saveWorkspace(access.require(actor, ADMIN, true).rename(actor.account(), name));
     }
 
     @Override @Transactional(noRollbackFor = PlatformException.class)
     public Account add(Workspace.Context actor, String email) {
-        var space = access.require(actor, ADMIN, false);
+        var space = access.require(actor, ADMIN, true);
         var now = Instant.now();
         if (identity.consume("student-lookup:" + actor.account().id(), now, now.plus(Duration.ofMinutes(15)), 60) > 60) {
             throw new PlatformException(TOO_MANY_REQUESTS, "Too many student lookup requests. Try again in a few minutes.");
         }
-        identity.lockWorkspace(space.id());
         var student = identity.student(Account.emailKey(email))
                 .orElseThrow(() -> new PlatformException(NOT_FOUND, "No registered student is available with that email."));
         var membership = identity.membership(space.id(), student.id(), true)
@@ -53,10 +65,19 @@ public class WorkspaceManagement implements WorkspaceService {
 
     @Override @Transactional
     public Workspace.Membership remove(Workspace.Context actor, UUID studentId) {
-        var space = access.require(actor, ADMIN, false);
-        var membership = identity.membership(space.id(), studentId, true)
+        return revoke(access.require(actor, ADMIN, true).id(), studentId);
+    }
+
+    @Override @Transactional
+    public List<Workspace.Membership> remove(Workspace.Context actor, Set<UUID> studentIds) {
+        var scope = access.require(actor, ADMIN, true).id();
+        return studentIds.stream().sorted().map(student -> revoke(scope, student)).toList();
+    }
+
+    private Workspace.Membership revoke(UUID scope, UUID studentId) {
+        var membership = identity.membership(scope, studentId, true)
                 .orElseThrow(() -> new PlatformException(NOT_FOUND, "Student membership was not found."));
-        var revoked = membership.revoke(!attempts.openLabIds(space.id(), studentId).isEmpty());
+        var revoked = membership.revoke(!attempts.openLabIds(scope, studentId).isEmpty());
         if (revoked != membership) identity.saveMembership(revoked);
         return revoked;
     }
@@ -69,6 +90,7 @@ public class WorkspaceManagement implements WorkspaceService {
 
     @Override @Transactional(noRollbackFor = PlatformException.class)
     public void cleanRemovedLabs(Workspace.Membership task) {
+        if (!identity.lockWorkspace(task.workspaceId(), true)) return;
         var current = identity.membership(task.workspaceId(), task.studentId(), true).orElseThrow();
         if (!current.cleanupPending() || !Objects.equals(current.removedAt(), task.removedAt())) return;
         var workspace = identity.workspace(current.workspaceId()).orElseThrow();

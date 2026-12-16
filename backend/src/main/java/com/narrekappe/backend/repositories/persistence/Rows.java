@@ -20,6 +20,8 @@ public final class Rows {
         @Id public UUID id;
         public UUID workspaceId;
         public UUID currentRevisionId;
+        public String topicName;
+        public Instant deletedAt;
     }
 
     @Entity(name = "RevisionRow")

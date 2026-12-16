@@ -94,14 +94,11 @@ button:disabled { cursor: default; opacity: .56; }
 .workspace-settings summary { cursor: pointer; font-weight: 700; }
 .workspace-settings form { max-width: 30rem; }
 .add-student { grid-template-columns: minmax(0, 1fr) auto; align-items: end; margin-bottom: .65rem; }
-.student-email, .student-history small { display: block; }
-.student-actions { margin-top: .65rem; }
-.student-history { display: grid; gap: .45rem; padding-left: 1.05rem; margin: .65rem 0 0; }
+.student-email { display: block; }
 .progress-card { display: grid; grid-template-columns: 1fr 1.1fr; align-items: center; gap: 1.4rem; padding: 1rem 1.1rem; background: #414141; }
 .progress-counts { display: flex; gap: .8rem; }
 .progress-counts > div { min-width: 7rem; display: grid; text-align: center; background: #535353; border-radius: .8rem; gap: .15rem; padding: .6rem .75rem; }
 .progress-counts strong { font-size: 1.4rem; }
-.progress-detail .muted { font-size: .88rem; }
 .meter { display: block; width: 100%; height: .62rem; margin-block: .45rem; border: 0; border-radius: 3rem; background: #606060; overflow: hidden; color: var(--bar); --bar: var(--accent); }
 .meter::-webkit-progress-bar { background: #606060; }
 .meter::-webkit-progress-value { background: var(--bar); border-radius: 3rem; }
@@ -190,9 +187,46 @@ textarea { resize: vertical; }
 .question-edit legend { padding-inline: .25rem; }
 .question-edit .text-button { justify-self: start; }
 .archive-prompt .button { margin-top: .5rem; }
+.workspace-toolbar, .students-toolbar {
+  display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; justify-content: space-between;
+}
+.workspace-toolbar label { flex: 1 1 13rem; }
+.workspace-delete { margin-top: .85rem; }
+.management-links { display: flex; flex-wrap: wrap; gap: .65rem; margin: 1rem 0; }
+.management-heading { margin-block: .6rem 1.1rem; }
+.management-grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); align-items: start; gap: .85rem; }
+.management-list .stack { max-block-size: none; overflow: visible; }
+.students-toolbar { margin-block: 1.1rem .75rem; }
+.students-toolbar label { display: grid; gap: .3rem; max-width: 25rem; flex: 1 1 15rem; }
+.student-cards { grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: .75rem; }
+.student-cards .student-row { padding: .9rem; }
+.student-identity { display: flex; align-items: center; gap: .65rem; margin-bottom: .9rem; cursor: pointer; }
+.student-identity input { width: 1.15rem; height: 1.15rem; }
+.progress-metrics { display: grid; gap: .8rem; align-items: start; min-width: 0; }
+.progress-metrics > .button { justify-self: start; }
+.grade-dialog { width: min(36rem, calc(100% - 1.5rem)); }
+.grade-value { text-align: end; flex-shrink: 0; font-variant-numeric: tabular-nums; }
+.grade-list .back { font-weight: 700; }
+.confirm-dialog { width: min(29rem, calc(100% - 1.5rem)); }
+.confirm-dialog h2 { color: var(--accent); overflow-wrap: anywhere; }
+.confirm-dialog > p, .confirm-dialog > .actions { margin-top: .6rem; }
+.topic-input { text-transform: uppercase; }
+select.topic-select {
+  appearance: none; padding-inline-end: 2rem;
+  background-image: linear-gradient(45deg, transparent 50%, var(--accent) 50%),
+    linear-gradient(135deg, var(--accent) 50%, transparent 50%);
+  background-position: right 1rem center, right .65rem center;
+  background-size: .35rem .35rem; background-repeat: no-repeat;
+}
+select.topic-select option { background: var(--raised); color: var(--text); }
+.question.question-incorrect { border-color: #b36172; background: #422b32; }
+.question-incorrect legend, .question-incorrect .answer-feedback { color: #ffd1d9; }
+.answer-feedback { border-top: 1px solid currentColor; margin-top: .8rem; padding-top: .6rem; overflow-wrap: anywhere; }
+.answer-feedback p { margin-top: .3rem; }
 @media (max-width: 860px) {
   .assignment-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .admin-grid { grid-template-columns: 1fr; }
+  .management-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 560px) {
   .header-inner, .hero-inner, .welcome-modes-inner, .portal-selector, .shell, .detail { width: calc(100% - 1.5rem); }

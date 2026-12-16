@@ -24,7 +24,8 @@ public interface IdentityRepository {
     Workspace saveWorkspace(Workspace workspace);
     Optional<Workspace> workspace(UUID id);
     List<Workspace> spaces(Account account);
-    void lockWorkspace(UUID id);
+    boolean lockWorkspace(UUID id, boolean exclusive);
+    void retireWorkspace(Workspace workspace, Instant deletedAt);
     long pendingCount(UUID workspaceId);
     Optional<Workspace.Membership> membership(UUID workspaceId, UUID studentId, boolean lock);
     void saveMembership(Workspace.Membership membership);

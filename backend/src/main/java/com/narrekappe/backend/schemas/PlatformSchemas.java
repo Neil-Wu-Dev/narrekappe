@@ -9,6 +9,7 @@ import jakarta.validation.constraints.*;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 public final class PlatformSchemas {
@@ -25,6 +26,9 @@ public final class PlatformSchemas {
         @Override public String toString() { return "Credentials[redacted]"; }
     }
     public record Name(@NotBlank @Size(max = 100) String name) {}
+    public record TopicName(@NotBlank @Size(max = 80) String name) {}
+    public record StudentSelection(@NotEmpty @Size(max = 100) Set<@NotNull UUID> studentIds) {}
+    public record RemovedStudents(int removed, long cleanupPending) {}
     public record StudentEmail(@NotBlank @Email @Size(max = 254) String email) {
         public StudentEmail { if (email != null) email = email.strip(); }
     }
@@ -55,10 +59,13 @@ public final class PlatformSchemas {
                                 boolean manualCompletion) {}
     public record AttemptSummary(UUID id, AssignmentSummary assignment, Instant startedAt, Instant completedAt,
                                  Integer score, Integer maxScore) {}
-    public record AttemptView(AttemptSummary attempt, StudentAssignment assignment, Map<UUID, String> answers) {}
-    public record ProgressView(UUID studentId, long total, long completed, long inProgress, List<AttemptSummary> attempts) {}
+    public record QuestionResult(UUID questionId, String correctAnswer, boolean correct, int earnedPoints) {}
+    public record AttemptView(AttemptSummary attempt, StudentAssignment assignment, Map<UUID, String> answers,
+                              List<QuestionResult> results, long incorrectCount) {}
+    public record ProgressView(UUID studentId, long total, long completed, long inProgress, List<AttemptSummary> attempts,
+                               List<AssignmentSummary> catalog, long earnedPoints, long possiblePoints) {}
     public record StudentProgress(UUID studentId, String name, String email, long total, long completed,
-                                  long inProgress, List<AttemptSummary> attempts) {}
+                                  long inProgress, List<AttemptSummary> attempts, long earnedPoints, long possiblePoints) {}
 
     public record LabView(String slotId, String labStatus, String studentVmStatus, String targetVmStatus,
                           String connectUrl, String pendingOperation, boolean canStart, boolean canStop,

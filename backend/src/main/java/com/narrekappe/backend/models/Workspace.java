@@ -7,8 +7,12 @@ import static com.narrekappe.backend.exceptions.PlatformException.Code.*;
 
 public record Workspace(UUID id, UUID ownerId, String name, String ownerName) {
     public static Workspace initialize(Account owner) {
+        return create(owner, "My Workspace");
+    }
+
+    public static Workspace create(Account owner, String name) {
         owner.requireRole(Account.Role.ADMIN);
-        return new Workspace(UUID.randomUUID(), owner.id(), "My Workspace", owner.name());
+        return new Workspace(UUID.randomUUID(), owner.id(), Account.validName(name), owner.name());
     }
 
     public Workspace rename(Account owner, String updated) {
@@ -19,6 +23,11 @@ public record Workspace(UUID id, UUID ownerId, String name, String ownerName) {
     public void requireOwner(Account actor) {
         actor.requireRole(Account.Role.ADMIN);
         if (!ownerId.equals(actor.id())) throw inaccessible();
+    }
+
+    public void requireDeletable(boolean hasActiveLabs) {
+        if (hasActiveLabs) throw new PlatformException(CONFLICT,
+                "Stop all workspace labs and wait for pending lab cleanup before deleting this workspace.");
     }
 
     public static PlatformException inaccessible() {

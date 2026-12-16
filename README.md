@@ -38,7 +38,9 @@ Open [Narrekappe Academy](http://127.0.0.1:5173). Vite proxies `/api` to the loo
 
 ## Accounts and workspaces
 
-Register an **Administrator** account and sign in to open its automatically created workspace. Rename it in **Workspace Settings**. Register a **Student** account separately, then add its registered email from **Student Management**. The student can switch between all their memberships after signing in. Both account types can change their display name under **Profile**. The current deployment supports self-registration without an email verification service, so run the PoC in a trusted environment where email addresses can be confirmed independently.
+Register an **Administrator** account and sign in to open its automatically created workspace. Use **New Workspace** to create another and the workspace menu to switch. **Workspace Settings** lets you rename or delete the current workspace. Deletion revokes access and retains its records. Stop active labs and wait for pending lab cleanup before deleting.
+
+Register a **Student** account separately, then add its registered email from **Student Management**. Search by name or email and select multiple students to remove them from the workspace together. Students can switch between their memberships after signing in. Both account types can change their display name under **Profile**. The current deployment supports self-registration without an email verification service, so run the PoC in a trusted environment where email addresses can be confirmed independently.
 
 Passwords use salted PBKDF2-HMAC-SHA256 through Spring Security. Login and registration are rate-limited in PostgreSQL. The server stores the hash of the opaque session token, and the browser receives an HttpOnly, SameSite=Strict cookie. Sessions expire after eight hours and are revoked on sign-out. For hosting, serve the portal and API on the same HTTPS origin with `SECURE_COOKIE=true`.
 
@@ -48,9 +50,11 @@ Flyway retains existing anonymous assignment, attempt, answer and lab records. T
 
 ## Content and progress
 
-In your administrator workspace select **Create Assignment**, fill in the details, and select **Add Question** for theory content. Pick multiple choice or short answer, set the correct answer and points, and select **Publish to student catalog** when the assignment is ready. The catalog starts empty. Manage an existing assignment to add, edit or remove questions, or to unpublish the assignment. Question changes are saved with the assignment.
+Open **Assignment Management** in your administrator workspace. Add reusable topics there, then choose one from the topic dropdown in **Create Assignment**. New topic names use 1–20 characters and are stored in uppercase. A topic can be deleted after all current assignments using it have been reassigned or deleted. Flyway registers the current topics from existing workspace assignments and preserves their prior revision labels.
 
-The API saves each edit as a new revision. Active and completed attempts retain the revision the student started. A student resumes or reviews their existing attempt for the same assignment. Evidence from unpublished assignments stays in progress history. Short-answer grading trims leading and trailing whitespace and compares text case-sensitively. Practical completion is recorded manually after Orchestrator confirms the lab has stopped.
+Use **Add Question** for theory content. Pick multiple choice or short answer, set the correct answer and points, and select **Publish to student catalog** when the assignment is ready. The API saves each edit as a new revision. Active and completed attempts retain the revision the student started, even after an assignment is unpublished or deleted. Short-answer grading trims leading and trailing whitespace and compares text case-sensitively. Practical completion is recorded manually after Orchestrator confirms the lab has stopped.
+
+**Completed Assignments** tracks completed work against the available catalog and assignment history. **Learning Performance** uses earned points divided by the available points on completed, graded assignments. Manual practical completions count toward completion. **View Assignment Grades** shows completed, in-progress and not-started work. Completed work links to the submitted assignment, where students and the workspace administrator can see scores, incorrect answers and the correct answers for those questions.
 
 ## Connect Orchestrator
 
@@ -74,7 +78,7 @@ With both servers running against a dedicated test PostgreSQL database, run this
 node scripts/verify-platform.mjs http://127.0.0.1:5173 --test-database --without-orchestrator
 ```
 
-The script verifies account registration, session rotation and revocation, profile edits, duplicate membership, concurrent attempt starts, grading across assignment revisions, two-workspace isolation, offboarding and re-onboarding, and lab authorization. Validating actual VM provisioning, lab cleanup and network isolation requires the live infrastructure.
+The script verifies account and session behavior, workspace isolation and deletion, topic validation and references, revision-aware grading and review, progress, atomic bulk offboarding, and lab authorization. Validating actual VM provisioning, lab cleanup and network isolation requires the live infrastructure.
 
 
 ## API Contracts

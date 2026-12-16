@@ -5,7 +5,6 @@ import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import static com.narrekappe.backend.exceptions.PlatformException.Code.CONFLICT;
@@ -127,11 +126,12 @@ class PlatformDomainTests {
         assertThrows(PlatformException.class, () -> actor.requireRole(Account.Role.ADMIN));
         var assignment = Assignment.create(theory(12, true, List.of(question(null))));
         var attempted = Attempt.start(actor.id(), assignment);
-        var progress = new Progress(actor.id(), Set.of(UUID.randomUUID()), List.of(attempted));
+        var published = Assignment.create(theory(12, true, List.of(question(null))));
+        var progress = new Progress(actor.id(), List.of(published), List.of(attempted));
         assertEquals(2, progress.total());
         assertEquals(1, progress.inProgress());
         assertEquals(0, progress.completed());
-        assertThrows(PlatformException.class, () -> new Progress(UUID.randomUUID(), Set.of(), List.of(attempted)));
+        assertThrows(PlatformException.class, () -> new Progress(UUID.randomUUID(), List.of(), List.of(attempted)));
     }
 
     @Test

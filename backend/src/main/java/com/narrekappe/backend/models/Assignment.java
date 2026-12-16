@@ -74,6 +74,11 @@ public record Assignment(UUID id, UUID revisionId, String title, String descript
         return type == Type.PRACTICAL;
     }
 
+    public Assignment withTopic(Topic currentTopic) {
+        return topic.equals(currentTopic.name()) ? this : new Assignment(id, revisionId, title, description,
+                material, currentTopic.name(), difficulty, type, estimatedMinutes, templateId, published, questions);
+    }
+
     public int maximumScore() {
         return questions.stream().mapToInt(Question::points).sum();
     }
@@ -98,7 +103,7 @@ public record Assignment(UUID id, UUID revisionId, String title, String descript
                 edit.published(), revised);
     }
 
-    private void requireRevision(UUID expectedRevision) {
+    public void requireRevision(UUID expectedRevision) {
         if (!revisionId.equals(expectedRevision)) {
             throw new PlatformException(CONFLICT, "This assignment changed. Reload it before saving.");
         }

@@ -3,11 +3,10 @@ package com.narrekappe.backend.models;
 import com.narrekappe.backend.exceptions.PlatformException;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 import static com.narrekappe.backend.exceptions.PlatformException.Code.INVALID_INPUT;
 
-public record Progress(UUID studentId, Set<UUID> publishedAssignments, List<Attempt> attempts) {
+public record Progress(UUID studentId, List<Assignment> publishedAssignments, List<Attempt> attempts) {
     public Progress {
         if (studentId == null || publishedAssignments == null || attempts == null
                 || publishedAssignments.stream().anyMatch(id -> id == null)) {
@@ -20,11 +19,12 @@ public record Progress(UUID studentId, Set<UUID> publishedAssignments, List<Atte
             }
         }
         attempts = List.copyOf(attempts);
-        publishedAssignments = Set.copyOf(publishedAssignments);
+        publishedAssignments = List.copyOf(publishedAssignments);
     }
 
     public long total() {
-        var available = new HashSet<>(publishedAssignments);
+        var available = new HashSet<UUID>();
+        publishedAssignments.forEach(assignment -> available.add(assignment.id()));
         attempts.forEach(attempt -> available.add(attempt.assignment().id()));
         return available.size();
     }
@@ -35,6 +35,14 @@ public record Progress(UUID studentId, Set<UUID> publishedAssignments, List<Atte
 
     public long inProgress() {
         return attempts.size() - completed();
+    }
+
+    public long earnedPoints() {
+        return attempts.stream().filter(attempt -> attempt.score() != null).mapToLong(Attempt::score).sum();
+    }
+
+    public long possiblePoints() {
+        return attempts.stream().filter(attempt -> attempt.score() != null).mapToLong(Attempt::maximumScore).sum();
     }
 }
 

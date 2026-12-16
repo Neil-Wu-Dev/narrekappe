@@ -31,6 +31,11 @@ public class LearningEndpoint {
         return mapper.attempt(learning.get(actor, id));
     }
 
+    @GetMapping("/admin/attempts/{id}")
+    AttemptView review(Workspace.Context actor, @PathVariable UUID id) {
+        return mapper.attempt(learning.review(actor, id));
+    }
+
     @PutMapping("/attempts/{id}/submission")
     AttemptView submit(Workspace.Context actor, @PathVariable UUID id,
                        @Valid @RequestBody SubmitAttempt input) {

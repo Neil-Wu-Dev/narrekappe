@@ -42,6 +42,7 @@ async function request(path, { method = 'GET', body, signal, workspace } = {}) {
     throw new ApiError(data?.message || data?.detail || `The platform API returned HTTP ${res.status}.`,
       data?.code || 'BACKEND_ERROR', res.status, data?.fields);
   }
+  if (res.status === 204) return;
   if (data === null) throw new ApiError('The platform API returned an unexpected response.', 'BACKEND_ERROR');
   return data;
 }
@@ -57,12 +58,12 @@ export const api = {
   logout: () => request('/session', { method: 'DELETE' }),
   renameProfile: name => request('/session', { method: 'PATCH', body: { name } }),
   workspaces: signal => request('/workspaces', { signal }),
+  createWorkspace: name => request('/workspaces', { method: 'POST', body: { name } }),
 };
 
 export function workspaceApi(workspace) {
   const scoped = (path, options) => request(path, { ...options, workspace });
   return {
-    assignments: signal => scoped('/assignments', { signal }),
     progress: signal => scoped('/progress', { signal }),
     startAttempt: assignmentId => scoped('/attempts', { method: 'POST', body: { assignmentId } }),
     attempt: (id, signal) => scoped(attemptPath(id), { signal }),
@@ -71,15 +72,23 @@ export function workspaceApi(workspace) {
     lab: (id, signal) => scoped(attemptPath(id) + '/lab', { signal }),
     labAction: (id, action) => scoped(attemptPath(id) + '/lab/' + action, { method: 'POST' }),
     adminAssignments: signal => scoped(assignments, { signal }),
+    publishedAssignments: signal => scoped(assignments + '/published', { signal }),
     createAssignment: body => scoped(assignments, { method: 'POST', body }),
     editAssignment: (id, revision, body) => scoped(editPath(id, revision), { method: 'PUT', body }),
     archiveAssignment: (id, revision) => scoped(editPath(id, revision), { method: 'DELETE' }),
+    deleteAssignment: (id, revision) => scoped(assignments + '/' + encodeURIComponent(id) + '/catalog-entry?revision='
+      + encodeURIComponent(revision), { method: 'DELETE' }),
+    topics: signal => scoped('/admin/topics', { signal }),
+    createTopic: name => scoped('/admin/topics', { method: 'POST', body: { name } }),
+    deleteTopic: name => scoped('/admin/topics?name=' + encodeURIComponent(name), { method: 'DELETE' }),
     groupProgress: signal => scoped('/admin/progress', { signal }),
+    reviewAttempt: (id, signal) => scoped('/admin' + attemptPath(id), { signal }),
     monitoring: signal => scoped('/admin/monitoring', { signal }),
     alerts: signal => scoped('/admin/alerts', { signal }),
     renameWorkspace: name => scoped('/admin/workspace', { method: 'PATCH', body: { name } }),
+    deleteWorkspace: () => scoped('/admin/workspace', { method: 'DELETE' }),
     addStudent: email => scoped('/admin/students', { method: 'POST', body: { email } }),
-    removeStudent: id => scoped('/admin/students/' + encodeURIComponent(id), { method: 'DELETE' }),
+    removeStudents: studentIds => scoped('/admin/students/removal', { method: 'POST', body: { studentIds } }),
     cleanup: signal => scoped('/admin/students/cleanup', { signal }),
   };
 }

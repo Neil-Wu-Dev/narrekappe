@@ -13,5 +13,6 @@ public interface AttemptRepository {
     List<Attempt> attempts(UUID workspaceId);
     Set<String> labIdentifiers(UUID workspaceId);
     List<UUID> openLabIds(UUID workspaceId, UUID studentId);
+    boolean hasOpenLabs(UUID workspaceId);
     Attempt save(Attempt attempt);
 }

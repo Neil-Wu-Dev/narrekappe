@@ -7,6 +7,14 @@ import java.util.List;
 import java.util.Locale;
 
 public final class PlatformMapper {
+    public TopicName topic(Topic model) {
+        return new TopicName(model.name());
+    }
+
+    public Topic newTopic(TopicName input) {
+        return Topic.create(input.name());
+    }
+
     public Profile profile(Account model) {
         return new Profile(model.id(), model.name(), model.email(), model.role());
     }
@@ -16,9 +24,10 @@ public final class PlatformMapper {
     }
 
     public StudentProgress studentProgress(Workspace.Student model) {
-        var progress = progress(model.progress());
+        var progress = model.progress();
         return new StudentProgress(progress.studentId(), model.profile().name(), model.profile().email(),
-                progress.total(), progress.completed(), progress.inProgress(), progress.attempts());
+                progress.total(), progress.completed(), progress.inProgress(), attempts(progress),
+                progress.earnedPoints(), progress.possiblePoints());
     }
 
     public Assignment.Edit assignmentEdit(AssignmentInput input) {
@@ -56,12 +65,20 @@ public final class PlatformMapper {
     }
 
     public AttemptView attempt(Attempt model) {
-        return new AttemptView(attemptSummary(model), forStudent(model.assignment()), model.answers());
+        var results = model.results().stream().map(result -> new QuestionResult(result.questionId(), result.correctAnswer(),
+                result.correct(), result.earnedPoints())).toList();
+        return new AttemptView(attemptSummary(model), forStudent(model.assignment()), model.answers(), results,
+                results.stream().filter(result -> !result.correct()).count());
     }
 
     public ProgressView progress(Progress model) {
         return new ProgressView(model.studentId(), model.total(), model.completed(), model.inProgress(),
-                model.attempts().stream().map(this::attemptSummary).toList());
+                attempts(model),
+                model.publishedAssignments().stream().map(this::summary).toList(), model.earnedPoints(), model.possiblePoints());
+    }
+
+    private List<AttemptSummary> attempts(Progress model) {
+        return model.attempts().stream().map(this::attemptSummary).toList();
     }
 
     public PlatformSchemas.LabView lab(LabRecord model, Account.Role role) {

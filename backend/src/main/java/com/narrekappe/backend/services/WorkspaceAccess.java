@@ -9,13 +9,17 @@ public final class WorkspaceAccess {
 
     public WorkspaceAccess(IdentityRepository identity) { this.identity = identity; }
 
-    public Workspace require(Workspace.Context actor, Account.Role role, boolean lockMembership) {
+    public Workspace require(Workspace.Context actor, Account.Role role, boolean mutation) {
         actor.requireRole(role);
         var workspace = identity.workspace(actor.workspaceId()).orElseThrow(Workspace::inaccessible);
         if (role == Account.Role.ADMIN) {
             workspace.requireOwner(actor.account());
-        } else {
-            identity.membership(workspace.id(), actor.account().id(), lockMembership)
+        }
+        if (mutation && !identity.lockWorkspace(workspace.id(), role == Account.Role.ADMIN)) {
+            throw Workspace.inaccessible();
+        }
+        if (role == Account.Role.STUDENT) {
+            identity.membership(workspace.id(), actor.account().id(), mutation)
                     .filter(Workspace.Membership::active).orElseThrow(Workspace::inaccessible);
         }
         return workspace;

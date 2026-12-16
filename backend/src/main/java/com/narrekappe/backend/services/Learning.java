@@ -5,7 +5,6 @@ import com.narrekappe.backend.models.*;
 import com.narrekappe.backend.repositories.interfaces.*;
 import com.narrekappe.backend.services.interfaces.LearningService;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,15 +31,26 @@ public class Learning implements LearningService {
     public Attempt start(Workspace.Context actor, UUID assignmentId) {
         var scope = access.require(actor, STUDENT, true).id();
         var student = actor.account().id();
-        var assignment = assignments.assignment(scope, assignmentId, false)
-                .orElseThrow(() -> new PlatformException(NOT_FOUND, "Assignment was not found."));
         return attempts.existing(scope, student, assignmentId)
-                .orElseGet(() -> attempts.save(Attempt.start(student, assignment)));
+                .orElseGet(() -> {
+                    var assignment = assignments.assignment(scope, assignmentId, false)
+                            .orElseThrow(() -> new PlatformException(NOT_FOUND, "Assignment was not found."));
+                    return attempts.save(Attempt.start(student, assignment));
+                });
     }
 
     @Override @Transactional(readOnly = true)
     public Attempt get(Workspace.Context actor, UUID attemptId) {
         return ownedBy(actor, attemptId, false);
+    }
+
+    @Override @Transactional(readOnly = true)
+    public Attempt review(Workspace.Context actor, UUID attemptId) {
+        var scope = access.require(actor, ADMIN, false).id();
+        return attempts.attempt(scope, attemptId, false).filter(Attempt::completed)
+                .filter(attempt -> identity.membership(scope, attempt.studentId(), false)
+                        .filter(Workspace.Membership::active).isPresent())
+                .orElseThrow(() -> new PlatformException(NOT_FOUND, "Completed attempt was not found."));
     }
 
     @Override @Transactional
@@ -55,20 +65,16 @@ public class Learning implements LearningService {
     public Progress progress(Workspace.Context actor) {
         var scope = access.require(actor, STUDENT, false).id();
         var id = actor.account().id();
-        return new Progress(id, publishedIds(scope), attempts.attempts(scope, id));
+        return new Progress(id, assignments.assignments(scope, true), attempts.attempts(scope, id));
     }
 
     @Override @Transactional(readOnly = true)
     public List<Workspace.Student> groupProgress(Workspace.Context actor) {
         UUID scope = access.require(actor, ADMIN, false).id();
         var byStudent = attempts.attempts(scope).stream().collect(Collectors.groupingBy(Attempt::studentId));
-        var published = publishedIds(scope);
+        var published = assignments.assignments(scope, true);
         return identity.members(scope).stream().map(account -> new Workspace.Student(account,
                 new Progress(account.id(), published, byStudent.getOrDefault(account.id(), List.of())))).toList();
-    }
-
-    private Set<UUID> publishedIds(UUID scope) {
-        return assignments.assignments(scope, true).stream().map(Assignment::id).collect(Collectors.toUnmodifiableSet());
     }
 
     private Attempt ownedBy(Workspace.Context actor, UUID attemptId, boolean lock) {

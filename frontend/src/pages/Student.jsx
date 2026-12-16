@@ -1,21 +1,18 @@
 import { useCallback, useMemo, useState } from 'react';
 import { useResource } from '../hooks/useResource';
-import { Connection, display, ErrorMessage, percent, ProgressBar, Resource } from '../components/Common';
+import { Connection, display, ErrorMessage, Resource } from '../components/Common';
+import { LearningProgress } from '../components/LearningProgress';
 
 export function StudentDashboard({ api, spacePath }) {
-  const load = useCallback(async signal => {
-    const [assignments, progress] = await Promise.all([api.assignments(signal), api.progress(signal)]);
-    return { assignments, progress };
-  }, [api]);
-  const dashboard = useResource(load);
+  const dashboard = useResource(api.progress);
   return <main className="shell">
     <h1>Student Dashboard</h1>
-    <Resource resource={dashboard} label="your progress">{data => <Catalog data={data} api={api} spacePath={spacePath} />}</Resource>
+    <Resource resource={dashboard} label="your progress">{data => <Catalog progress={data} api={api} spacePath={spacePath} />}</Resource>
   </main>;
 }
 
-function Catalog({ data, api, spacePath }) {
-  const { assignments, progress } = data;
+function Catalog({ progress, api, spacePath }) {
+  const assignments = progress.catalog;
   const [filters, setFilters] = useState({ type: '', topic: '', difficulty: '' });
   const [error, setError] = useState(null);
   const [pending, setPending] = useState(null);
@@ -28,7 +25,6 @@ function Catalog({ data, api, spacePath }) {
     .map(attempt => attempt.assignment)].map(item => [item.id, item])).values());
   const shown = items.filter(item => Object.entries(filters).every(([field, value]) => !value || item[field] === value))
     .sort((a, b) => Number(Boolean(byAssignment.get(a.id)?.completedAt)) - Number(Boolean(byAssignment.get(b.id)?.completedAt)));
-  const completion = percent(progress.completed, progress.total);
 
   async function open(id) {
     setPending(id);
@@ -52,11 +48,8 @@ function Catalog({ data, api, spacePath }) {
         <div><span>In progress</span><strong>{progress.inProgress}</strong></div>
         <div><span>Completed</span><strong>{progress.completed}</strong></div>
       </div>
-      <div className="progress-detail">
-        <div className="split"><strong>Your progress</strong><strong>{completion}%</strong></div>
-        <ProgressBar value={completion} label="Your learning progress" />
-        <div className="split muted"><span>{progress.completed} completed</span><span>{progress.total} in total</span></div>
-      </div>
+      <LearningProgress progress={progress} catalog={assignments}
+        reviewPath={id => '#' + spacePath + '/attempts/' + id} />
     </section>
     <h2 className="section-title">Explore Assignments</h2>
     <div className="filters">
@@ -96,16 +89,16 @@ function Filter({ label, value, options, onChange, primary }) {
   </div>;
 }
 
-export function AttemptPage({ id, api, spacePath }) {
-  const load = useCallback(signal => api.attempt(id, signal), [api, id]);
+export function AttemptPage({ id, api, spacePath, admin = false }) {
+  const load = useCallback(signal => admin ? api.reviewAttempt(id, signal) : api.attempt(id, signal), [api, id, admin]);
   const attempt = useResource(load);
   return <main className="shell detail">
-    <a className="back" href={'#' + spacePath}>← Back to dashboard</a>
-    <Resource resource={attempt} label="assignment">{data => <AssignmentDetail initial={data} api={api} />}</Resource>
+    <a className="back" href={'#' + spacePath + (admin ? '/students' : '')}>← Back to {admin ? 'Student Management' : 'dashboard'}</a>
+    <Resource resource={attempt} label="assignment">{data => <AssignmentDetail initial={data} api={api} admin={admin} />}</Resource>
   </main>;
 }
 
-function AssignmentDetail({ initial, api }) {
+function AssignmentDetail({ initial, api, admin }) {
   const [data, setData] = useState(initial);
   const [answers, setAnswers] = useState(initial.answers);
   const [busy, setBusy] = useState(false);
@@ -114,6 +107,7 @@ function AssignmentDetail({ initial, api }) {
   const meta = assignment.summary;
   const finished = Boolean(attempt.completedAt);
   const practical = meta.type === 'PRACTICAL';
+  const results = new Map(data.results.map(result => [result.questionId, result]));
 
   async function submit(event) {
     event.preventDefault();
@@ -139,17 +133,25 @@ function AssignmentDetail({ initial, api }) {
     {practical
       ? <PracticalAttempt api={api} id={attempt.id} finished={finished} busy={busy} error={error} onSubmit={submit} />
       : <form className="assignment-form" onSubmit={submit}>
-        <h2>{finished ? 'Your Answers' : 'Complete the Questions'}</h2>
-        {assignment.questions.map((question, index) => <fieldset key={question.id} className="panel question" disabled={finished || busy}>
+        <h2>{finished ? admin ? 'Submitted Answers' : 'Your Answers' : 'Complete the Questions'}</h2>
+        {assignment.questions.map((question, index) => {
+          const result = results.get(question.id);
+          return <fieldset key={question.id} className={`panel question ${result && !result.correct ? 'question-incorrect' : ''}`} disabled={finished || busy}>
           <legend>{index + 1}. {question.prompt} <span className="muted">({question.points} {question.points === 1 ? 'point' : 'points'})</span></legend>
           {question.type === 'MULTIPLE_CHOICE' ? question.options.map(option => <label className="choice" key={option}>
             <input type="radio" name={question.id} value={option} checked={answers[question.id] === option} required
               onChange={() => setAnswers({ ...answers, [question.id]: option })} />{option}
           </label>) : <textarea aria-label={question.prompt} rows={3} maxLength={4000} required
             value={answers[question.id] || ''} onChange={event => setAnswers({ ...answers, [question.id]: event.target.value })} />}
-        </fieldset>)}
+          {result && <div className="answer-feedback">
+            <strong>{result.correct ? 'Correct' : 'Incorrect'} · {result.earnedPoints} / {question.points} points</strong>
+            {!result.correct && <p className="preserve">Correct answer · {result.correctAnswer}</p>}
+          </div>}
+        </fieldset>;
+        })}
         <ErrorMessage error={error} />
-        {finished ? <p className="notice good" role="status">Completed · Score {attempt.score} / {attempt.maxScore}</p>
+        {finished ? <p className="notice good" role="status">Completed · Score {attempt.score} / {attempt.maxScore}
+          {' · '}{data.incorrectCount} of {assignment.questions.length} questions incorrect</p>
           : <button className="button" disabled={busy}>{busy ? 'Submitting…' : 'Submit Answers'}</button>}
       </form>}
   </>;

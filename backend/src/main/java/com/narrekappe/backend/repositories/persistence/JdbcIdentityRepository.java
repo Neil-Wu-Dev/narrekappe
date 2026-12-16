@@ -53,8 +53,9 @@ public final class JdbcIdentityRepository implements IdentityRepository {
                 .query((rs, n) -> readAccount(rs)).optional();
     }
 
-    @Override public void lockWorkspace(UUID id) {
-        db.sql("select id from workspace where id = ? for update").param(id).query(UUID.class).single();
+    @Override public boolean lockWorkspace(UUID id, boolean exclusive) {
+        return db.sql("select id from workspace where id = ? and deleted_at is null"
+                        + (exclusive ? " for update" : " for share")).param(id).query(UUID.class).optional().isPresent();
     }
 
     @Override public long pendingCount(UUID space) {
@@ -102,14 +103,19 @@ public final class JdbcIdentityRepository implements IdentityRepository {
     }
 
     @Override public Workspace saveWorkspace(Workspace w) {
-        db.sql("insert into workspace values (?, ?, ?) on conflict (id) do update set name = excluded.name")
+        db.sql("insert into workspace(id, owner_id, name) values (?, ?, ?) on conflict (id) do update set name = excluded.name")
                 .params(w.id(), w.ownerId(), w.name()).update();
         return w;
     }
 
+    @Override public void retireWorkspace(Workspace workspace, Instant deletedAt) {
+        db.sql("update workspace set deleted_at = ? where id = ?")
+                .params(deletedAt.atOffset(ZoneOffset.UTC), workspace.id()).update();
+    }
+
     @Override public Optional<Workspace> workspace(UUID id) {
         if (id == null) return Optional.empty();
-        return db.sql("select w.*, a.name as owner_name from workspace w join platform_account a on a.id = w.owner_id where w.id = ?")
+        return db.sql("select w.*, a.name as owner_name from workspace w join platform_account a on a.id = w.owner_id where w.id = ? and w.deleted_at is null")
                 .param(id).query((rs, n) -> readWorkspace(rs)).optional();
     }
 
@@ -118,7 +124,8 @@ public final class JdbcIdentityRepository implements IdentityRepository {
                 exists (select 1 from membership m where m.workspace_id = w.id and m.student_id = ? and m.removed_at is null)
                 """;
         return db.sql("select w.*, a.name as owner_name from workspace w join platform_account a on a.id = w.owner_id where "
-                + access + " order by w.name, w.id").param(a.id()).query((rs, n) -> readWorkspace(rs)).list();
+                + "w.deleted_at is null and " + access + " order by w.name, w.id")
+                .param(a.id()).query((rs, n) -> readWorkspace(rs)).list();
     }
 
     @Override public Optional<Workspace.Membership> membership(UUID space, UUID student, boolean lock) {

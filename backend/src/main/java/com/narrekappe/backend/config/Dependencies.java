@@ -27,8 +27,8 @@ class Dependencies {
     @Bean PersistenceMapper persistenceMapper() { return new PersistenceMapper(); }
     @Bean OrchestratorMapper orchestratorMapper() { return new OrchestratorMapper(); }
 
-    @Bean JpaPlatformRepository platformRepository(EntityManager db, PersistenceMapper mapper) {
-        return new JpaPlatformRepository(db, mapper);
+    @Bean JpaPlatformRepository platformRepository(EntityManager db, PersistenceMapper mapper, JdbcClient jdbc) {
+        return new JpaPlatformRepository(db, mapper, jdbc);
     }
 
     @Bean IdentityRepository identityRepository(JdbcClient db) { return new JdbcIdentityRepository(db); }

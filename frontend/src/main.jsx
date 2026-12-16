@@ -4,7 +4,9 @@ import { api, workspaceApi } from './api/client';
 import { ErrorMessage, Resource } from './components/Common';
 import { useResource } from './hooks/useResource';
 import { AttemptPage, StudentDashboard } from './pages/Student';
-import { AdminDashboard } from './pages/Admin';
+import { AdminDashboard, AssignmentManagementPage } from './pages/Admin';
+import { StudentManagementPage } from './pages/Students';
+import { NewWorkspace } from './components/WorkspaceManagement';
 import { AccountEntry } from './pages/Account';
 import './styles.css';
 
@@ -47,14 +49,17 @@ function App() {
 function Portal({ actor, onProfile, onLogout }) {
   const [route, setRoute] = useState(getRoute);
   const [profile, setProfile] = useState(false);
+  const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const spaces = useResource(api.workspaces, 15000);
   const admin = actor.role === 'ADMIN';
-  const match = route.match(/^\/spaces\/([a-f0-9-]+)(?:\/attempts\/([a-f0-9-]+))?$/i);
+  const match = route.match(/^\/spaces\/([a-f0-9-]+)(\/.*)?$/i);
   const available = spaces.data || [];
   const current = available.find(space => space.id === match?.[1]);
   const scopedApi = useMemo(() => current ? workspaceApi(current.id) : null, [current?.id]);
+  const section = match?.[2] || '';
+  const attempt = section.match(admin ? /^\/students\/attempts\/([a-f0-9-]+)$/i : /^\/attempts\/([a-f0-9-]+)$/i);
 
   useEffect(() => {
     const changed = () => setRoute(getRoute());
@@ -100,38 +105,49 @@ function Portal({ actor, onProfile, onLogout }) {
     </header>
     {error && <div className="shell portal-notice"><ErrorMessage error={error} /></div>}
     {profile && <Profile actor={actor} onProfile={onProfile} onClose={() => setProfile(false)} />}
-    <Resource resource={spaces} label={admin ? 'workspace' : 'learning spaces'}>{available => {
-      if (!available.length) {
-        return <main className="shell">
+    {creating && admin && <NewWorkspace api={api} onClose={() => setCreating(false)} onCreated={workspace => {
+      setCreating(false);
+      window.location.hash = spacePath(workspace.id);
+      spaces.reload(true);
+    }} />}
+    <Resource resource={spaces} label={admin ? 'workspaces' : 'learning spaces'}>{available => <>
+      {(available.length > 0 || admin) && <div className="portal-selector workspace-toolbar">
+        {available.length > 0 && <label>{admin ? 'Workspace' : 'Learning Space'}
+          <select value={current?.id || ''} onChange={event => { window.location.hash = spacePath(event.target.value); }}>
+            {!current && <option value="" disabled>Select a {admin ? 'workspace' : 'learning space'}</option>}
+            {available.map(space => <option key={space.id} value={space.id}>
+              {space.name}{!admin ? ' · ' + space.ownerName : ''}
+            </option>)}
+          </select>
+        </label>}
+        {admin && <button className="button compact" onClick={() => setCreating(true)}>+ New Workspace</button>}
+      </div>}
+      {!available.length && <main className="shell">
           <h1>{admin ? 'Workspace' : 'Learning Spaces'}</h1>
           <section className="panel portal-panel">
-            <h2>{admin ? 'Workspace is unavailable' : 'Your learning spaces will appear here'}</h2>
-            <p className="muted">{admin ? 'Refresh to try again.'
+            <h2>{admin ? 'No workspaces yet' : 'Your learning spaces will appear here'}</h2>
+            <p className="muted">{admin ? 'Create a workspace to manage assignments and students.'
               : 'Share your registered email with an administrator so they can add you to their learning space.'}</p>
             <button className="button secondary compact" onClick={spaces.reload}>Refresh</button>
           </section>
-        </main>;
-      }
-
-      return <>
-        {!admin && <div className="portal-selector">
-          <label>Learning Space
-            <select value={current?.id || ''} onChange={event => { window.location.hash = spacePath(event.target.value); }}>
-              {!current && <option value="" disabled>Select a learning space</option>}
-              {available.map(space => <option key={space.id} value={space.id}>{space.name} · {space.ownerName}</option>)}
-            </select>
-          </label>
-        </div>}
-        {!current && match && <main className="shell"><p className="notice" role="status">
-          This learning space is unavailable. {admin ? 'Open your workspace below.' : 'Choose a space you belong to.'}
-        </p>{admin && <a className="button" href={'#' + spacePath(available[0].id)}>Open My Workspace</a>}</main>}
-        {current && (admin
-          ? <AdminDashboard key={current.id} api={scopedApi} workspace={current} onWorkspaceUpdated={spaces.reload} />
-          : match?.[2]
-            ? <AttemptPage key={current.id + match[2]} id={match[2]} api={scopedApi} spacePath={spacePath(current.id)} />
-            : <StudentDashboard key={current.id} api={scopedApi} spacePath={spacePath(current.id)} />)}
-      </>;
-    }}</Resource>
+        </main>}
+      {!current && match && available.length > 0 && <main className="shell"><p className="notice" role="status">
+        This learning space is unavailable. Choose a space from the menu.
+      </p></main>}
+      {current && (attempt
+        ? <AttemptPage key={current.id + attempt[1]} id={attempt[1]} api={scopedApi} spacePath={spacePath(current.id)} admin={admin} />
+        : admin ? section === '/assignments'
+          ? <AssignmentManagementPage key={current.id} api={scopedApi} path={spacePath(current.id)} />
+          : section === '/students'
+            ? <StudentManagementPage key={current.id} api={scopedApi} path={spacePath(current.id)} />
+            : <AdminDashboard key={current.id} api={scopedApi} workspace={current} path={spacePath(current.id)}
+              onWorkspaceUpdated={spaces.reload} onWorkspaceDeleted={() => {
+                const next = available.find(space => space.id !== current.id);
+                window.location.hash = next ? spacePath(next.id) : '/';
+                spaces.reload(true);
+              }} />
+          : <StudentDashboard key={current.id} api={scopedApi} spacePath={spacePath(current.id)} />)}
+    </>}</Resource>
   </>;
 }
 
