@@ -1,0 +1,121 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME}
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - portal_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile.backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      orchestrator:
+        condition: service_started
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/${DB_NAME}
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+      SERVER_ADDRESS: 0.0.0.0
+      SERVER_PORT: 8080
+      SECURE_COOKIE: ${SECURE_COOKIE}
+      ORCHESTRATOR_BASE_URL: https://orchestrator:8443
+      ORCHESTRATOR_API_TOKEN: ${ORCHESTRATOR_API_TOKEN}
+      ORCHESTRATOR_TIMEOUT: 15s
+    volumes:
+      - ./certs/ca.crt:/certs/ca.crt:ro
+
+  guac-init:
+    image: guacamole/guacamole:1.5.5
+    user: "0:0"
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["if /opt/guacamole/bin/initdb.sh --postgresql > /tmp/init.sql 2>/dev/null; then mv /tmp/init.sql /init/01-initdb.sql; else /opt/guacamole/bin/initdb.sh --postgres > /init/01-initdb.sql; fi"]
+    volumes:
+      - guac_init:/init
+
+  guac-postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    depends_on:
+      guac-init:
+        condition: service_completed_successfully
+    environment:
+      POSTGRES_DB: guacamole_db
+      POSTGRES_USER: guacamole_user
+      POSTGRES_PASSWORD: ${GUAC_DB_PASSWORD}
+    volumes:
+      - guac_init:/docker-entrypoint-initdb.d:ro
+      - guac_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U guacamole_user -d guacamole_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  guacd:
+    image: guacamole/guacd:1.5.5
+    restart: unless-stopped
+
+  guacamole:
+    image: guacamole/guacamole:1.5.5
+    restart: unless-stopped
+    depends_on:
+      guacd:
+        condition: service_started
+      guac-postgres:
+        condition: service_healthy
+    environment:
+      GUACD_HOSTNAME: guacd
+      GUACD_PORT: 4822
+      POSTGRESQL_HOSTNAME: guac-postgres
+      POSTGRESQL_DATABASE: guacamole_db
+      POSTGRESQL_USER: guacamole_user
+      POSTGRESQL_PASSWORD: ${GUAC_DB_PASSWORD}
+
+  orchestrator:
+    build:
+      context: ./orchestrator
+    restart: unless-stopped
+    depends_on:
+      guacamole:
+        condition: service_started
+    env_file:
+      - .env
+    volumes:
+      - ./certs:/certs:ro
+      - orch_data:/data
+
+  caddy:
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile.frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+      - guacamole
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./certs:/certs:ro
+      - caddy_data:/data
+
+volumes:
+  portal_pgdata:
+  guac_init:
+  guac_pgdata:
+  orch_data:
+  caddy_data:

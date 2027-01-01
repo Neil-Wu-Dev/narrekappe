@@ -1,0 +1,26 @@
+{
+    auto_https disable_redirects
+}
+
+:443 {
+    tls /certs/server.crt /certs/server.key
+
+    @guac path /guacamole /guacamole/*
+    handle @guac {
+        reverse_proxy guacamole:8080
+    }
+
+    handle /api/* {
+        reverse_proxy backend:8080
+    }
+
+    handle {
+        root * /srv/frontend
+        try_files {path} /index.html
+        file_server
+    }
+}
+
+:80 {
+    redir https://{host}{uri} 308
+}
